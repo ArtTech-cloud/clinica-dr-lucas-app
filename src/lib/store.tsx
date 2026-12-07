@@ -77,8 +77,11 @@ const PROCEDURE_DEFAULTS = {
   points: [],
   notes: '',
   photos: [],
-  sessionInfo: '',
+  packageTotal: 0,
+  packageSession: 0,
 };
+
+const EMPTY_ADDRESS: Patient['address'] = { cep: '', street: '', number: '', complement: '', district: '', city: '', state: '' };
 
 const ANAMNESE_DEFAULTS: Anamnese = {
   complaint: '',
@@ -110,6 +113,11 @@ function migrate(data: StoreData): StoreData {
         ...patient,
         phone: patient.phone ?? '',
         maritalStatus: patient.maritalStatus ?? '',
+        cpf: patient.cpf ?? '',
+        rg: patient.rg ?? '',
+        occupation: patient.occupation ?? '',
+        email: patient.email ?? '',
+        address: patient.address ?? EMPTY_ADDRESS,
         anamnese: anamnese
           ? { ...ANAMNESE_DEFAULTS, ...anamnese, previousProcedures: anamnese.previousProcedures ?? anamnese.history ?? '' }
           : anamnese,

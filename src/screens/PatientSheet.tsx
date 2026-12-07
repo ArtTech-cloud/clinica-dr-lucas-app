@@ -5,12 +5,25 @@ import { useStore } from '../lib/store';
 import { MARITAL_LABELS, uid } from '../lib/procedures';
 import type { ImageAuthorization, MaritalStatus, Patient } from '../lib/types';
 
+const STATES = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
+
 const EMPTY = {
   name: '',
-  whatsapp: '',
-  phone: '',
   birthDate: '',
   maritalStatus: '' as MaritalStatus | '',
+  occupation: '',
+  cpf: '',
+  rg: '',
+  whatsapp: '',
+  phone: '',
+  email: '',
+  cep: '',
+  street: '',
+  number: '',
+  complement: '',
+  district: '',
+  city: '',
+  state: '',
   imageAuthorization: 'study' as ImageAuthorization,
   paper: false,
 };
@@ -22,24 +35,38 @@ interface PatientSheetProps {
   patient?: Patient;
 }
 
+type Form = typeof EMPTY;
+
 /** Cadastro com os dados básicos (RF01), usado também para lançar as fichas manuscritas. */
 export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
   const { dispatch } = useStore();
   const navigate = useNavigate();
   const toast = useToast();
-  const [form, setForm] = useState(EMPTY);
+  const [form, setForm] = useState<Form>(EMPTY);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
+    const address = patient?.address;
     setForm(
       patient
         ? {
             name: patient.name,
-            whatsapp: patient.whatsapp,
-            phone: patient.phone ?? '',
             birthDate: patient.birthDate,
             maritalStatus: patient.maritalStatus ?? '',
+            occupation: patient.occupation ?? '',
+            cpf: patient.cpf ?? '',
+            rg: patient.rg ?? '',
+            whatsapp: patient.whatsapp,
+            phone: patient.phone ?? '',
+            email: patient.email ?? '',
+            cep: address?.cep ?? '',
+            street: address?.street ?? '',
+            number: address?.number ?? '',
+            complement: address?.complement ?? '',
+            district: address?.district ?? '',
+            city: address?.city ?? '',
+            state: address?.state ?? '',
             imageAuthorization: patient.imageAuthorization,
             paper: patient.origin === 'paper',
           }
@@ -55,10 +82,23 @@ export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
     }
     const data = {
       name: form.name.trim(),
-      whatsapp: form.whatsapp.trim(),
-      phone: form.phone.trim(),
       birthDate: form.birthDate,
       maritalStatus: form.maritalStatus,
+      occupation: form.occupation.trim(),
+      cpf: form.cpf.trim(),
+      rg: form.rg.trim(),
+      whatsapp: form.whatsapp.trim(),
+      phone: form.phone.trim(),
+      email: form.email.trim(),
+      address: {
+        cep: form.cep.trim(),
+        street: form.street.trim(),
+        number: form.number.trim(),
+        complement: form.complement.trim(),
+        district: form.district.trim(),
+        city: form.city.trim(),
+        state: form.state,
+      },
       imageAuthorization: form.imageAuthorization,
     };
 
@@ -81,6 +121,8 @@ export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
     onClose();
   }
 
+  const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((current) => ({ ...current, [key]: value }));
+
   return (
     <Sheet
       open={open}
@@ -97,52 +139,16 @@ export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
       }
     >
       <div className="form">
+        <h3 className="sheet-section">Dados pessoais</h3>
         <Field label="Nome completo">
-          <input
-            className="input"
-            value={form.name}
-            onChange={(event) => setForm({ ...form, name: event.target.value })}
-            placeholder="Nome do paciente"
-            autoComplete="off"
-          />
+          <input className="input" value={form.name} onChange={(event) => set('name', event.target.value)} placeholder="Nome do paciente" autoComplete="off" />
         </Field>
         <div className="form-grid">
-          <Field label="WhatsApp">
-            <input
-              className="input"
-              type="tel"
-              inputMode="tel"
-              value={form.whatsapp}
-              onChange={(event) => setForm({ ...form, whatsapp: event.target.value })}
-              placeholder="(66) 99999-0000"
-              autoComplete="off"
-            />
-          </Field>
-          <Field label="Outro telefone para contato" hint="Opcional.">
-            <input
-              className="input"
-              type="tel"
-              inputMode="tel"
-              value={form.phone}
-              onChange={(event) => setForm({ ...form, phone: event.target.value })}
-              placeholder="(66) 0000-0000"
-              autoComplete="off"
-            />
-          </Field>
           <Field label="Data de nascimento">
-            <input
-              className="input"
-              type="date"
-              value={form.birthDate}
-              onChange={(event) => setForm({ ...form, birthDate: event.target.value })}
-            />
+            <input className="input" type="date" value={form.birthDate} onChange={(event) => set('birthDate', event.target.value)} />
           </Field>
           <Field label="Estado civil">
-            <select
-              className="select"
-              value={form.maritalStatus}
-              onChange={(event) => setForm({ ...form, maritalStatus: event.target.value as MaritalStatus | '' })}
-            >
+            <select className="select" value={form.maritalStatus} onChange={(event) => set('maritalStatus', event.target.value as MaritalStatus | '')}>
               <option value="">Não informado</option>
               {(Object.keys(MARITAL_LABELS) as MaritalStatus[]).map((status) => (
                 <option key={status} value={status}>
@@ -152,19 +158,75 @@ export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
             </select>
           </Field>
         </div>
+        <Field label="Profissão" hint="Opcional.">
+          <input className="input" value={form.occupation} onChange={(event) => set('occupation', event.target.value)} placeholder="Opcional" autoComplete="off" />
+        </Field>
+
+        <h3 className="sheet-section">Documentos</h3>
+        <div className="form-grid">
+          <Field label="CPF">
+            <input className="input" type="tel" inputMode="numeric" value={form.cpf} onChange={(event) => set('cpf', event.target.value)} placeholder="000.000.000-00" autoComplete="off" />
+          </Field>
+          <Field label="RG">
+            <input className="input" type="tel" value={form.rg} onChange={(event) => set('rg', event.target.value)} placeholder="Número do RG" autoComplete="off" />
+          </Field>
+        </div>
+
+        <h3 className="sheet-section">Contato</h3>
+        <div className="form-grid">
+          <Field label="WhatsApp">
+            <input className="input" type="tel" inputMode="tel" value={form.whatsapp} onChange={(event) => set('whatsapp', event.target.value)} placeholder="(66) 99999-0000" autoComplete="off" />
+          </Field>
+          <Field label="Outro telefone" hint="Opcional.">
+            <input className="input" type="tel" inputMode="tel" value={form.phone} onChange={(event) => set('phone', event.target.value)} placeholder="(66) 0000-0000" autoComplete="off" />
+          </Field>
+        </div>
+        <Field label="E-mail" hint="Opcional.">
+          <input className="input" type="email" inputMode="email" value={form.email} onChange={(event) => set('email', event.target.value)} placeholder="nome@exemplo.com" autoComplete="off" />
+        </Field>
+
+        <h3 className="sheet-section">Endereço residencial</h3>
+        <Field label="CEP">
+          <input className="input" type="tel" inputMode="numeric" value={form.cep} onChange={(event) => set('cep', event.target.value)} placeholder="00000-000" autoComplete="off" />
+        </Field>
+        <div className="form-grid">
+          <Field label="Rua ou avenida">
+            <input className="input" value={form.street} onChange={(event) => set('street', event.target.value)} placeholder="Nome da rua" autoComplete="off" />
+          </Field>
+          <Field label="Número">
+            <input className="input" type="tel" inputMode="numeric" value={form.number} onChange={(event) => set('number', event.target.value)} placeholder="Número" autoComplete="off" />
+          </Field>
+          <Field label="Complemento" hint="Opcional.">
+            <input className="input" value={form.complement} onChange={(event) => set('complement', event.target.value)} placeholder="Casa, apartamento, bloco..." autoComplete="off" />
+          </Field>
+          <Field label="Bairro">
+            <input className="input" value={form.district} onChange={(event) => set('district', event.target.value)} placeholder="Bairro" autoComplete="off" />
+          </Field>
+          <Field label="Cidade">
+            <input className="input" value={form.city} onChange={(event) => set('city', event.target.value)} placeholder="Cidade" autoComplete="off" />
+          </Field>
+          <Field label="Estado">
+            <select className="select" value={form.state} onChange={(event) => set('state', event.target.value)}>
+              <option value="">Selecione</option>
+              {STATES.map((state) => (
+                <option key={state} value={state}>
+                  {state}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+
+        <h3 className="sheet-section">Uso de imagem</h3>
         <Field label="Autorização de uso de imagem" hint="Conforme o termo assinado pelo paciente.">
-          <select
-            className="select"
-            value={form.imageAuthorization}
-            onChange={(event) => setForm({ ...form, imageAuthorization: event.target.value as ImageAuthorization })}
-          >
+          <select className="select" value={form.imageAuthorization} onChange={(event) => set('imageAuthorization', event.target.value as ImageAuthorization)}>
             <option value="study">Somente uso interno (estudo)</option>
             <option value="public">Autoriza publicação</option>
           </select>
         </Field>
         {!patient && (
           <label className="check">
-            <input type="checkbox" checked={form.paper} onChange={(event) => setForm({ ...form, paper: event.target.checked })} />
+            <input type="checkbox" checked={form.paper} onChange={(event) => set('paper', event.target.checked)} />
             Lançado de ficha de papel (atendimento antigo)
           </label>
         )}

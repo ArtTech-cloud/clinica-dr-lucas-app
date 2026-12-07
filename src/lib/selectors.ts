@@ -1,5 +1,5 @@
 import type { Appointment, Patient, Photo, Procedure, StoreData } from './types';
-import { addDays, birthdayInYear, weekDays } from './dates';
+import { addDays, birthdayInYear, todayKey, weekDays } from './dates';
 
 export const appointmentsOn = (data: StoreData, key: string): Appointment[] =>
   data.appointments.filter((a) => a.date === key).sort((a, b) => a.time.localeCompare(b.time));
@@ -85,6 +85,40 @@ export function birthdaysInWeek(data: StoreData, ref: string): Birthday[] {
 /** Aniversariantes do mês de "ref", a partir de "ref". */
 export function birthdaysInMonth(data: StoreData, ref: string): Birthday[] {
   return birthdays(data, ref, (key) => key.slice(5, 7) === ref.slice(5, 7) && key >= ref);
+}
+
+export interface PackageInfo {
+  /** Atendimento que abriu o pacote. */
+  procedure: Procedure;
+  patient: Patient;
+  total: number;
+  /** Sessões já realizadas, contando a que abriu o pacote. */
+  used: number;
+  remaining: number;
+  /** Número da próxima sessão a fazer. */
+  nextSession: number;
+  /** Próximo agendamento do paciente, se houver. */
+  nextAppointment?: Appointment;
+}
+
+/** Pacotes com sessões ainda não realizadas, para avisar na agenda. */
+export function openPackages(data: StoreData): PackageInfo[] {
+  const today = todayKey();
+  const list: PackageInfo[] = [];
+  for (const root of data.procedures) {
+    if (root.packageTotal <= 1 || root.packageId || root.historic) continue;
+    const patient = data.patients.find((p) => p.id === root.patientId);
+    if (!patient) continue;
+    const used = 1 + data.procedures.filter((p) => p.packageId === root.id).length;
+    const remaining = root.packageTotal - used;
+    if (remaining <= 0) continue;
+    // Conta como sessão do pacote apenas o agendamento criado a partir deste aviso.
+    const nextAppointment = data.appointments
+      .filter((a) => a.patientId === root.patientId && a.status === 'scheduled' && a.date >= today && a.notes.startsWith('Sessão'))
+      .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
+    list.push({ procedure: root, patient, total: root.packageTotal, used, remaining, nextSession: used + 1, nextAppointment });
+  }
+  return list.sort((a, b) => a.patient.name.localeCompare(b.patient.name, 'pt-BR'));
 }
 
 export type TimelineEntry =

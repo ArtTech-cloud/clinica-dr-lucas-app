@@ -9,6 +9,7 @@ import {
   appointmentsOn,
   birthdaysInMonth,
   birthdaysInWeek,
+  openPackages,
   pendingBalances,
   upcomingReturns,
 } from '../lib/selectors';
@@ -35,6 +36,7 @@ export default function HomeScreen() {
   const weekIds = new Set(week.map((item) => item.patient.id));
   const month = birthdaysInMonth(data, today).filter((item) => !weekIds.has(item.patient.id));
   const nameOf = (id: string) => data.patients.find((p) => p.id === id)?.name ?? 'Paciente';
+  const packages = openPackages(data);
 
   return (
     <>
@@ -155,6 +157,35 @@ export default function HomeScreen() {
               </div>
             ) : (
               <EmptyState icon="check" title="Nenhum saldo em aberto" />
+            )}
+          </Card>
+
+          <Card>
+            <div className="card-head">
+              <h2 className="card-title">Pacotes em andamento</h2>
+              <Link className="link" to="/agenda">
+                Agenda
+              </Link>
+            </div>
+            {packages.length > 0 ? (
+              <div className="list">
+                {packages.map((item) => (
+                  <ListRow
+                    key={item.procedure.id}
+                    to={`/pacientes/${item.patient.id}`}
+                    leading={<Icon name="clock" size={20} />}
+                    title={item.patient.name}
+                    subtitle={
+                      item.nextAppointment
+                        ? `Sessão ${item.nextSession} de ${item.total} agendada em ${fmtSmart(item.nextAppointment.date)}`
+                        : `Sessão ${item.nextSession} de ${item.total} sem data · ${item.remaining} ${item.remaining === 1 ? 'restante' : 'restantes'}`
+                    }
+                    trailing={item.nextAppointment ? <Badge tone="green">Na agenda</Badge> : <Badge tone="amber">Agendar</Badge>}
+                  />
+                ))}
+              </div>
+            ) : (
+              <EmptyState icon="check" title="Nenhum pacote em andamento" />
             )}
           </Card>
 

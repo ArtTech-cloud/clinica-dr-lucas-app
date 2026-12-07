@@ -1,4 +1,4 @@
-import type { Anamnese, Appointment, ApplicationPoint, Patient, Photo, Procedure, StoreData } from './types';
+import type { Address, Anamnese, Appointment, ApplicationPoint, Patient, Photo, Procedure, StoreData } from './types';
 import { addDays, startOfWeek, todayKey } from './dates';
 import { placeholder } from './placeholders';
 
@@ -11,7 +11,7 @@ const photo = (id: string, kind: Photo['kind'], date: string, seed: number): Pho
 
 /**
  * Dados fictícios para a demonstração. As datas são relativas a hoje,
- * para que lembretes de retorno, saldos e aniversários tenham sempre exemplos.
+ * para que lembretes de retorno, saldos, pacotes e aniversários tenham sempre exemplos.
  */
 export function createDemoData(): StoreData {
   const t = todayKey();
@@ -32,9 +32,28 @@ export function createDemoData(): StoreData {
   const weekBirth = addDays(startOfWeek(t), 2).slice(5);
   const birth = (monthDay: string, age: number) => (monthDay ? `${year - age}-${monthDay}` : '');
 
-  const base: Pick<Patient, 'whatsapp' | 'phone' | 'maritalStatus' | 'imageAuthorization' | 'status' | 'origin' | 'createdAt' | 'photos'> = {
+  const emptyAddress = (values: Partial<Address> = {}): Address => ({
+    cep: '',
+    street: '',
+    number: '',
+    complement: '',
+    district: '',
+    city: 'São Félix do Araguaia',
+    state: 'MT',
+    ...values,
+  });
+
+  const base: Pick<
+    Patient,
+    'whatsapp' | 'phone' | 'email' | 'cpf' | 'rg' | 'occupation' | 'address' | 'maritalStatus' | 'imageAuthorization' | 'status' | 'origin' | 'createdAt' | 'photos'
+  > = {
     whatsapp: '',
     phone: '',
+    email: '',
+    cpf: '',
+    rg: '',
+    occupation: '',
+    address: emptyAddress(),
     maritalStatus: '',
     imageAuthorization: 'study',
     status: 'active',
@@ -67,7 +86,12 @@ export function createDemoData(): StoreData {
     patient('p1', 'Mariana Duarte', '1984-03-14', '(66) 99991-0001', {
       imageAuthorization: 'public',
       maritalStatus: 'married',
+      occupation: 'Professora',
+      cpf: '123.456.789-09',
+      rg: 'MG-12.345.678',
       phone: '(66) 3426-0000',
+      email: 'mariana@exemplo.com',
+      address: emptyAddress({ cep: '78670-000', street: 'Rua das Mangueiras', number: '250', district: 'Centro' }),
       anamnese: anamnese({
         complaint: 'Linhas na testa e ao redor dos olhos',
         allergies: 'Nenhuma',
@@ -81,6 +105,11 @@ export function createDemoData(): StoreData {
     }),
     patient('p2', 'Rafael Nogueira', '1979-07-02', '(66) 99991-0002', {
       maritalStatus: 'single',
+      occupation: 'Motorista',
+      cpf: '987.654.321-00',
+      rg: 'MT-98.765.432',
+      email: 'rafael@exemplo.com',
+      address: emptyAddress({ street: 'Av. Brasil', number: '1180', complement: 'casa 2', district: 'Vila Nova' }),
       anamnese: anamnese({
         complaint: 'Rugas entre as sobrancelhas',
         allergies: 'Dipirona',
@@ -94,14 +123,16 @@ export function createDemoData(): StoreData {
     patient('p3', 'Camila Ferreira', '1992-09-21', '(66) 99991-0003', {
       imageAuthorization: 'public',
       maritalStatus: 'stable_union',
+      occupation: 'Farmacêutica',
     }),
-    patient('p4', 'Bruno Santana', '1988-01-30', '(66) 99991-0004', { maritalStatus: 'married' }),
-    patient('p5', 'Letícia Almeida', '1996-05-08', '(66) 99991-0005'),
+    patient('p4', 'Bruno Santana', '1988-01-30', '(66) 99991-0004', { maritalStatus: 'married', occupation: 'Comerciante' }),
+    patient('p5', 'Letícia Almeida', '1996-05-08', '(66) 99991-0005', { occupation: 'Estudante' }),
     patient('p6', 'Thiago Moreira', birth(weekBirth, 37), '(66) 99991-0006', {
       imageAuthorization: 'public',
       maritalStatus: 'single',
+      occupation: 'Agronomo',
     }),
-    patient('p7', 'Paula Ribeiro', birth(monthBirth, 45), '(66) 99991-0007', { maritalStatus: 'divorced' }),
+    patient('p7', 'Paula Ribeiro', birth(monthBirth, 45), '(66) 99991-0007', { maritalStatus: 'divorced', occupation: 'Dona de casa' }),
     patient('p8', 'Diego Martins', '1990-11-11', '(66) 99991-0008'),
     patient('p9', 'Fernanda Costa', '1986-02-19', '(66) 99991-0009', {
       imageAuthorization: 'public',
@@ -126,7 +157,8 @@ export function createDemoData(): StoreData {
     points: [],
     notes: '',
     photos: [],
-    sessionInfo: '',
+    packageTotal: 0,
+    packageSession: 0,
     historic: false,
     createdAt: iso,
     ...p,
@@ -142,15 +174,15 @@ export function createDemoData(): StoreData {
     downPayment: 0,
   });
 
-  // Pontos de aplicação: testa, glabela e pés de galinha.
+  // Pontos de aplicação sobre a ilustração anatômica: testa, glabela e pés de galinha.
   const botoxPoints = (prefix: string): ApplicationPoint[] => [
-    { id: `${prefix}1`, x: 80, y: 68, units: 8 },
-    { id: `${prefix}2`, x: 100, y: 64, units: 8 },
-    { id: `${prefix}3`, x: 120, y: 68, units: 8 },
-    { id: `${prefix}4`, x: 92, y: 93, units: 6 },
-    { id: `${prefix}5`, x: 108, y: 93, units: 6 },
-    { id: `${prefix}6`, x: 52, y: 104, units: 6 },
-    { id: `${prefix}7`, x: 148, y: 104, units: 6 },
+    { id: `${prefix}1`, x: 75, y: 76, units: 8 },
+    { id: `${prefix}2`, x: 100, y: 66, units: 8 },
+    { id: `${prefix}3`, x: 125, y: 76, units: 8 },
+    { id: `${prefix}4`, x: 92, y: 108, units: 6 },
+    { id: `${prefix}5`, x: 108, y: 108, units: 6 },
+    { id: `${prefix}6`, x: 34, y: 130, units: 6 },
+    { id: `${prefix}7`, x: 166, y: 130, units: 6 },
   ];
   const botox = (
     id: string,
@@ -197,6 +229,7 @@ export function createDemoData(): StoreData {
       returnAppointmentId: 'a4',
       photos: pair('ph3', addDays(t, -10), 4),
     }),
+    // Pacote de três sessões: a próxima (2) já está agendada para amanhã.
     proc({
       id: 'pr3',
       patientId: 'p3',
@@ -206,8 +239,9 @@ export function createDemoData(): StoreData {
       lot: 'KT5520',
       quantityMl: 1,
       expiry: '2027-03-31',
-      sessionInfo: 'Pacote em etapas de 1 ml',
-      payment: paid(800, 'credit'),
+      packageTotal: 3,
+      packageSession: 1,
+      payment: paid(2100, 'credit'),
       returnDays: 20,
       returnAppointmentId: 'a2',
       photos: pair('ph4', addDays(t, -20), 6),
@@ -261,6 +295,32 @@ export function createDemoData(): StoreData {
       returnDays: 15,
       historic: true,
     }),
+    // Pacote de quatro sessões, com a sessão 3 ainda sem data: aparece como aviso na agenda.
+    proc({
+      id: 'pr11',
+      patientId: 'p1',
+      date: addDays(t, -21),
+      name: 'Intradermoterapia capilar',
+      product: 'Solução para intradermoterapia',
+      lot: 'ID7710',
+      packageTotal: 4,
+      packageSession: 1,
+      payment: paid(1200, 'pix'),
+      returnDays: 15,
+    }),
+    proc({
+      id: 'pr12',
+      patientId: 'p1',
+      date: addDays(t, -7),
+      name: 'Intradermoterapia capilar',
+      product: 'Solução para intradermoterapia',
+      lot: 'ID7710',
+      packageId: 'pr11',
+      packageTotal: 4,
+      packageSession: 2,
+      payment: paid(0, 'pix'),
+      returnDays: 15,
+    }),
   ];
 
   const appt = (
@@ -275,7 +335,7 @@ export function createDemoData(): StoreData {
 
   const appointments: Appointment[] = [
     appt('a1', 'p8', addDays(t, 1), '09:30', 'evaluation'),
-    appt('a2', 'p3', addDays(t, 1), '14:00', 'procedure', 'scheduled', { notes: '2ª etapa do preenchimento labial', procedureId: 'pr3' }),
+    appt('a2', 'p3', addDays(t, 1), '14:00', 'procedure', 'scheduled', { notes: 'Sessão 2 de 3 do pacote', procedureId: 'pr3' }),
     appt('a7', 'p1', addDays(t, 2), '16:00', 'evaluation'),
     appt('a3', 'p2', addDays(t, 3), '10:00', 'return', 'scheduled', { procedureId: 'pr1' }),
     appt('a4', 'p5', addDays(t, 5), '15:30', 'return', 'scheduled', { procedureId: 'pr2' }),

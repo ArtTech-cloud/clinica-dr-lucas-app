@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Avatar, Badge, Button, Card, EmptyState, Field, Segmented, Sheet, Tabs, useToast } from '../components/ui';
 import { Icon } from '../components/icons';
@@ -9,13 +9,14 @@ import { useStore } from '../lib/store';
 import { age, fmtBRL, fmtSmart, todayKey, waLink } from '../lib/dates';
 import { MARITAL_LABELS, uid } from '../lib/procedures';
 import { patientById, proceduresFor, timeline, type TimelineEntry } from '../lib/selectors';
-import type { Anamnese, ImageAuthorization, PhotoKind, Procedure } from '../lib/types';
+import type { Address, Anamnese, ImageAuthorization, Patient, PhotoKind, Procedure } from '../lib/types';
 import { PatientSheet } from './PatientSheet';
 
-type TabId = 'timeline' | 'anamnese' | 'procedures';
+type TabId = 'timeline' | 'record' | 'anamnese' | 'procedures';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'timeline', label: 'Linha do tempo' },
+  { id: 'record', label: 'Cadastro' },
   { id: 'anamnese', label: 'Anamnese' },
   { id: 'procedures', label: 'Procedimentos' },
 ];
@@ -31,12 +32,14 @@ const EMPTY_ANAMNESE: Anamnese = {
   notes: '',
 };
 
+const EMPTY_ADDRESS: Address = { cep: '', street: '', number: '', complement: '', district: '', city: '', state: '' };
+
 /** Indica se o registro da linha do tempo tem foto. */
 const hasPhoto = (entry: TimelineEntry) => (entry.kind === 'photo' ? true : entry.procedure.photos.length > 0);
 
 const decimal = (value: number) => String(value).replace('.', ',');
 
-/** Produto, lote, diluição, validade e quantidades em uma linha. */
+/** Produto, lote, diluição, validade, quantidades e pacote em uma linha. */
 function procedureDetails(procedure: Procedure): string {
   return [
     procedure.product,
@@ -46,14 +49,14 @@ function procedureDetails(procedure: Procedure): string {
     procedure.expiry && `validade ${fmtSmart(procedure.expiry)}`,
     procedure.units > 0 && `${procedure.units} UI`,
     procedure.quantityMl > 0 && `${decimal(procedure.quantityMl)} ml`,
-    procedure.sessionInfo,
+    procedure.packageTotal > 1 && `pacote: sessão ${procedure.packageSession} de ${procedure.packageTotal}`,
     procedure.complaint,
   ]
     .filter(Boolean)
     .join(' · ');
 }
 
-/** Prontuário do paciente: linha do tempo com fotos, anamnese e procedimentos (RF02 e RF03). */
+/** Prontuário do paciente: linha do tempo com fotos e mapas, cadastro, anamnese e procedimentos. */
 export default function PatientScreen() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
@@ -101,7 +104,6 @@ export default function PatientScreen() {
                 {patient.whatsapp}
               </a>
             )}
-            {patient.phone && <span>{patient.phone}</span>}
             {patient.origin === 'paper' && <Badge tone="neutral">Lançado de ficha de papel</Badge>}
             {patient.status === 'inactive' && <Badge tone="neutral">Inativo</Badge>}
             {pendingTotal > 0 && <Badge tone="amber">Saldo em aberto: {fmtBRL(pendingTotal)}</Badge>}
@@ -170,6 +172,7 @@ export default function PatientScreen() {
       </div>
 
       {tab === 'timeline' && <TimelineTab entries={entries} patientId={patient.id} />}
+      {tab === 'record' && <RecordTab patient={patient} />}
       {tab === 'anamnese' && <AnamneseTab patientId={patient.id} anamnese={patient.anamnese} />}
       {tab === 'procedures' && <ProceduresTab procedures={procedures} />}
 
@@ -223,6 +226,7 @@ function TimelineItem({ entry, onCompare }: { entry: TimelineEntry; onCompare: (
       <div className="card tl-card">
         <div className="tl-head">
           <span className="tl-title">{procedure ? procedure.name : 'Foto importada'}</span>
+          {procedure && procedure.packageTotal > 1 && <Badge tone="bronze">Sessão {procedure.packageSession} de {procedure.packageTotal}</Badge>}
           {procedure &&
             (procedure.historic ? (
               <Badge tone="neutral">Histórico</Badge>
@@ -269,6 +273,71 @@ function TimelineItem({ entry, onCompare }: { entry: TimelineEntry; onCompare: (
   );
 }
 
+/* ---------- Cadastro ---------- */
+
+function Row({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="kv">
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
+  );
+}
+
+function RecordTab({ patient }: { patient: Patient }) {
+  const address = patient.address ?? EMPTY_ADDRESS;
+  const years = age(patient.birthDate);
+  const fullAddress = [
+    address.street && `${address.street}${address.number ? `, ${address.number}` : ''}`,
+    address.complement,
+    address.district,
+    address.city && `${address.city}${address.state ? ` (${address.state})` : ''}`,
+    address.cep && `CEP ${address.cep}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return (
+    <div className="data-grid">
+      <Card className="data-card">
+        <h2 className="card-title">Dados pessoais</h2>
+        <dl>
+          <Row
+            label="Nascimento"
+            value={patient.birthDate ? `${fmtSmart(patient.birthDate)}${years !== null ? ` · ${years} anos` : ''}` : 'Não informado'}
+          />
+          <Row label="Estado civil" value={patient.maritalStatus ? MARITAL_LABELS[patient.maritalStatus] : 'Não informado'} />
+          <Row label="Profissão" value={patient.occupation || 'Não informado'} />
+        </dl>
+      </Card>
+      <Card className="data-card">
+        <h2 className="card-title">Documentos</h2>
+        <dl>
+          <Row label="CPF" value={patient.cpf || 'Não informado'} />
+          <Row label="RG" value={patient.rg || 'Não informado'} />
+        </dl>
+      </Card>
+      <Card className="data-card">
+        <h2 className="card-title">Contato</h2>
+        <dl>
+          <Row
+            label="WhatsApp"
+            value={patient.whatsapp ? <a href={waLink(patient.whatsapp)} target="_blank" rel="noreferrer">{patient.whatsapp}</a> : 'Não informado'}
+          />
+          <Row label="Outro telefone" value={patient.phone || 'Não informado'} />
+          <Row label="E-mail" value={patient.email || 'Não informado'} />
+        </dl>
+      </Card>
+      <Card className="data-card">
+        <h2 className="card-title">Endereço residencial</h2>
+        <dl>
+          <Row label="Endereço" value={fullAddress || 'Não informado'} />
+        </dl>
+      </Card>
+    </div>
+  );
+}
+
 /* ---------- Anamnese ---------- */
 
 function AnamneseTab({ patientId, anamnese }: { patientId: string; anamnese?: Anamnese }) {
@@ -285,10 +354,9 @@ function AnamneseTab({ patientId, anamnese }: { patientId: string; anamnese?: An
     toast('Anamnese salva.');
   }
 
-  const set = (key: keyof Anamnese, value: string) => setForm((current) => ({ ...current, [key]: value }));
   const bind = (key: keyof Anamnese) => ({
     value: form[key],
-    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => set(key, event.target.value),
+    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm((current) => ({ ...current, [key]: event.target.value })),
   });
 
   return (
@@ -354,7 +422,10 @@ function ProceduresTab({ procedures }: { procedures: Procedure[] }) {
               </span>
             </div>
             <div className="row-main">
-              <div className="row-title">{procedure.name}</div>
+              <div className="row-title">
+                {procedure.name}
+                {procedure.packageTotal > 1 && ` · sessão ${procedure.packageSession} de ${procedure.packageTotal}`}
+              </div>
               <div className="row-sub">{procedureDetails(procedure)}</div>
             </div>
             <div className="row-trail">

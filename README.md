@@ -46,7 +46,7 @@ pnpm build
 | `/` | Painel de lembretes: amanhã, retornos em até 5 dias, saldos em aberto e aniversariantes |
 | `/agenda` | Agenda da semana, com novo agendamento e situação de cada atendimento |
 | `/pacientes` | Lista com busca e cadastro simplificado |
-| `/pacientes/:id` | Prontuário: linha do tempo com fotos, anamnese e procedimentos |
+| `/pacientes/:id` | Prontuário: linha do tempo com fotos e mapas de aplicação, cadastro, anamnese e procedimentos |
 | `/pacientes/:id/procedimento` | Registro do atendimento: procedimento em texto livre, produto e lote, mapa de aplicação, fotos, pagamento e retorno |
 | `/pacientes/:id/comparar` | Comparação de antes e depois, para mostrar ao paciente |
 
@@ -73,6 +73,7 @@ public/         manifesto da PWA, ícones e logotipo
 - A identidade visual usa as mesmas cores e a mesma fonte serifada do site institucional.
 - Os dados passam por um único provedor (`src/lib/store.tsx`). A troca para a nuvem substitui apenas esse arquivo.
 - As fotos enviadas são reduzidas para no máximo 1400 pixels e guardadas como JPEG.
+- A ilustração do mapa de aplicação é da OpenStax (licença CC BY 4.0), recortada e editada para retirar as legendas. O crédito aparece abaixo do mapa no app.
 
 ## Pendências
 

@@ -1,21 +1,25 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Button, IconButton } from '../components/ui';
+import { ApplicationMap } from '../components/ApplicationMap';
 import { useStore } from '../lib/store';
 import { patientById, timeline } from '../lib/selectors';
 import { fmtSmart } from '../lib/dates';
-import type { PhotoKind } from '../lib/types';
+import type { ApplicationPoint } from '../lib/types';
 
 interface PickItem {
   key: string;
   date: string;
-  src: string;
-  kind: PhotoKind;
+  /** Rótulo mostrado abaixo da imagem e nas opções. */
+  label: string;
+  src?: string;
+  /** Presente quando o item é o mapa de aplicação de um atendimento. */
+  points?: ApplicationPoint[];
 }
 
 /**
- * Comparação em modo de apresentação (RF03): mostra apenas as fotos e as datas,
- * sem dados clínicos, para ser exibida ao paciente durante o atendimento.
+ * Comparação em modo de apresentação (RF03 e RF12): mostra fotos e mapas de aplicação com as
+ * respectivas datas, sem dados clínicos, para ser exibida ao paciente durante o atendimento.
  */
 export default function CompareScreen() {
   const { id = '' } = useParams();
@@ -27,18 +31,29 @@ export default function CompareScreen() {
 
   const items = useMemo<PickItem[]>(() => {
     if (!patient) return [];
-    return timeline(data, patient)
-      .flatMap((entry): PickItem[] =>
-        entry.kind === 'photo'
-          ? [{ key: entry.photo.id, date: entry.date, src: entry.photo.src, kind: entry.photo.kind }]
-          : entry.procedure.photos.map((photo) => ({ key: photo.id, date: entry.date, src: photo.src, kind: photo.kind })),
-      )
-      .sort((a, b) => a.date.localeCompare(b.date) || a.key.localeCompare(b.key));
+    const list: PickItem[] = [];
+    for (const entry of timeline(data, patient)) {
+      if (entry.kind === 'photo') {
+        list.push({ key: entry.photo.id, date: entry.date, label: `${fmtSmart(entry.date)} · foto`, src: entry.photo.src });
+        continue;
+      }
+      for (const photo of entry.procedure.photos) {
+        list.push({ key: photo.id, date: entry.date, label: `${fmtSmart(entry.date)} · foto`, src: photo.src });
+      }
+      if (entry.procedure.points.length > 0) {
+        list.push({
+          key: `map-${entry.procedure.id}`,
+          date: entry.date,
+          label: `${fmtSmart(entry.date)} · mapa de aplicação`,
+          points: entry.procedure.points,
+        });
+      }
+    }
+    return list.sort((a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label));
   }, [data, patient]);
 
   const before = items.find((item) => item.key === beforeId) ?? items[0];
   const after = items.find((item) => item.key === afterId) ?? items[items.length - 1];
-
   const close = () => navigate(`/pacientes/${id}`);
 
   return (
@@ -52,7 +67,7 @@ export default function CompareScreen() {
 
       {items.length === 0 || !before ? (
         <div className="compare-single">
-          <p>Este paciente ainda não tem fotos registradas.</p>
+          <p>Este paciente ainda não tem fotos ou mapas de aplicação registrados.</p>
           <Button variant="secondary" onClick={close}>
             Voltar ao prontuário
           </Button>
@@ -61,8 +76,8 @@ export default function CompareScreen() {
         <>
           {items.length > 1 && (
             <div className="compare-pick">
-              <Picker label="Foto de antes" items={items} value={before.key} onChange={setBeforeId} />
-              <Picker label="Foto de depois" items={items} value={after?.key ?? ''} onChange={setAfterId} />
+              <Picker label="Antes" items={items} value={before.key} onChange={setBeforeId} />
+              <Picker label="Depois" items={items} value={after?.key ?? ''} onChange={setAfterId} />
             </div>
           )}
           <div className="compare-body">
@@ -82,8 +97,7 @@ function Picker({ label, items, value, onChange }: { label: string; items: PickI
       <div className="chips">
         {items.map((item) => (
           <button key={item.key} type="button" className={`chip ${item.key === value ? 'active' : ''}`} onClick={() => onChange(item.key)}>
-            {fmtSmart(item.date)}
-            {item.kind !== 'montage' && ` · ${item.kind === 'before' ? 'antes' : 'depois'}`}
+            {item.label}
           </button>
         ))}
       </div>
@@ -95,11 +109,11 @@ function Panel({ label, item }: { label: string; item: PickItem }) {
   return (
     <div className="compare-panel">
       <div className="compare-img">
-        <img src={item.src} alt={`${label} — ${fmtSmart(item.date)}`} />
+        {item.points ? <ApplicationMap points={item.points} /> : <img src={item.src ?? ''} alt={`${label} — ${item.label}`} />}
       </div>
       <div className="compare-label">
         <b className="display">{label}</b>
-        <span>{fmtSmart(item.date)}</span>
+        <span>{item.label}</span>
       </div>
     </div>
   );

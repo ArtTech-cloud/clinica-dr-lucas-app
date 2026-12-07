@@ -5,7 +5,7 @@ import { ApplicationMap } from '../components/ApplicationMap';
 import { PhotoSlot } from '../components/PhotoSlot';
 import { Icon } from '../components/icons';
 import { useStore } from '../lib/store';
-import { appointmentById, patientById } from '../lib/selectors';
+import { appointmentById, openPackages, patientById } from '../lib/selectors';
 import { addDays, fmtBRL, fmtDay, fmtFull, todayKey } from '../lib/dates';
 import { PAYMENT_LABELS, PROCEDURE_SUGGESTIONS, hasProcedureName, toggleProcedureName, uid } from '../lib/procedures';
 import type { Appointment, ApplicationPoint, PaymentMethod, Procedure } from '../lib/types';
@@ -18,10 +18,13 @@ const INTERVAL_OPTIONS: { value: '15' | '20'; label: string }[] = [
   { value: '20', label: '20 dias' },
 ];
 
+/** Formas de cobrança: sessão avulsa, pacote novo ou sessão de um pacote já aberto. */
+type Billing = 'single' | 'package' | 'fromPackage';
+
 const METHOD_OPTIONS = (Object.keys(PAYMENT_LABELS) as PaymentMethod[]).map((value) => ({ value, label: PAYMENT_LABELS[value] }));
 
 /**
- * Registro do procedimento (RF02, RF03, RF05, RF11 e RF12).
+ * Registro do atendimento (RF02, RF03, RF05, RF11 e RF12).
  * O procedimento é descrito em texto livre e o valor cobrado é digitado pelo Dr. Lucas.
  */
 export default function ProcedureFormScreen() {
@@ -34,6 +37,8 @@ export default function ProcedureFormScreen() {
   const linked = appointmentById(data, params.get('agendamento') ?? undefined);
   // O agendamento só é aproveitado quando é do mesmo paciente.
   const appointment = linked && linked.patientId === id ? linked : undefined;
+  // Pacote do paciente que ainda tem sessões por fazer.
+  const openPackage = openPackages(data).find((item) => item.patient.id === id);
 
   const [form, setForm] = useState(() => ({
     date: appointment?.date ?? todayKey(),
@@ -48,8 +53,9 @@ export default function ProcedureFormScreen() {
     expiry: '',
     units: '',
     quantityMl: '',
+    billing: (openPackage ? 'fromPackage' : 'single') as Billing,
+    packageTotal: '',
     amount: '',
-    sessionInfo: '',
     method: 'pix' as PaymentMethod,
     status: 'paid' as 'paid' | 'pending',
     downPayment: '',
@@ -74,6 +80,7 @@ export default function ProcedureFormScreen() {
   const down = form.method === 'promissory' ? num(form.downPayment) : 0;
   const balance = amount > 0 && form.status === 'pending' ? Math.max(amount - down, 0) : 0;
   const returnDate = addDays(form.date || todayKey(), Number(form.interval));
+  const inPackage = form.billing === 'fromPackage' && openPackage;
 
   function set<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -91,6 +98,11 @@ export default function ProcedureFormScreen() {
     }
     if (!form.name.trim()) {
       setError('Descreva o procedimento realizado.');
+      return;
+    }
+    const packageTotal = form.billing === 'package' ? Math.round(num(form.packageTotal)) : inPackage ? openPackage.total : 0;
+    if (form.billing === 'package' && packageTotal < 2) {
+      setError('Informe o número de sessões do pacote (pelo menos 2).');
       return;
     }
     if (form.method === 'promissory' && amount > 0 && form.status === 'pending' && down >= amount) {
@@ -121,7 +133,9 @@ export default function ProcedureFormScreen() {
         .map((photo) => ({ id: uid(), kind: photo.kind as 'before' | 'after', date: form.date, src: photo.src })),
       // Sem valor, não há cobrança nesta sessão (por exemplo, sessão de pacote já paga).
       payment: { amount, method: form.method, status: amount > 0 ? form.status : 'paid', downPayment: down },
-      sessionInfo: form.sessionInfo.trim(),
+      packageTotal,
+      packageSession: form.billing === 'package' ? 1 : inPackage ? openPackage.nextSession : 0,
+      packageId: inPackage ? openPackage.procedure.id : undefined,
       returnDays: form.interval === '20' ? 20 : 15,
       historic: false,
       createdAt: new Date().toISOString(),
@@ -144,7 +158,11 @@ export default function ProcedureFormScreen() {
 
     dispatch({ type: 'ADD_PROCEDURE', procedure, appointment: returnAppointment });
     if (appointment) dispatch({ type: 'COMPLETE_APPOINTMENT', id: appointment.id, procedureId: procedure.id });
-    toast(returnAppointment ? `Procedimento registrado, com retorno em ${fmtDay(returnAppointment.date)}.` : 'Procedimento registrado.');
+
+    let message = 'Procedimento registrado';
+    if (form.billing === 'package') message += `. As sessões do pacote passam a aparecer na agenda`;
+    else if (inPackage) message += ` como sessão ${procedure.packageSession} de ${inPackage.total} do pacote`;
+    toast(`${message}${returnAppointment ? `, com retorno em ${fmtDay(returnAppointment.date)}` : ''}.`);
     navigate(`/pacientes/${patient.id}`);
   }
 
@@ -271,7 +289,13 @@ export default function ProcedureFormScreen() {
 
         <Card className="form-section">
           <h2 className="form-section-title">Mapa de aplicação</h2>
-          <p className="small muted">Toque no rosto para marcar cada ponto de aplicação e informe as unidades de cada um.</p>
+          <p className="small muted">
+            Toque no rosto para marcar cada ponto de aplicação e informe as unidades de cada um.{' '}
+            <a className="link" href="https://commons.wikimedia.org/wiki/File:1106_Front_Views_of_the_Muscles_of_Facial_Expressions.jpg" target="_blank" rel="noreferrer">
+              Ilustração: OpenStax, CC BY 4.0 (recortada e editada)
+            </a>
+            .
+          </p>
           <div className="map-wrap">
             <ApplicationMap points={points} onChange={setPoints} />
             <div className="point-list">
@@ -311,9 +335,61 @@ export default function ProcedureFormScreen() {
         </Card>
 
         <Card className="form-section">
-          <h2 className="form-section-title">Pagamento</h2>
+          <h2 className="form-section-title">Pagamento e pacote</h2>
+          {openPackage ? (
+            <>
+              <div className="notice">
+                <Icon name="clock" size={18} />
+                <span>
+                  Este paciente tem um pacote em andamento de {openPackage.procedure.name.toLowerCase()}: {openPackage.used} de{' '}
+                  {openPackage.total} sessões realizadas, {openPackage.remaining} por fazer.
+                </span>
+              </div>
+              <Segmented<'fromPackage' | 'single'>
+                ariaLabel="Esta sessão"
+                options={[
+                  { value: 'fromPackage', label: `Sessão ${openPackage.nextSession} do pacote` },
+                  { value: 'single', label: 'Sessão avulsa' },
+                ]}
+                value={form.billing === 'single' ? 'single' : 'fromPackage'}
+                onChange={(billing) => set('billing', billing)}
+              />
+            </>
+          ) : (
+            <Segmented<'single' | 'package'>
+              ariaLabel="Forma de cobrança"
+              options={[
+                { value: 'single', label: 'Sessão avulsa' },
+                { value: 'package', label: 'Pacote com sessões' },
+              ]}
+              value={form.billing === 'package' ? 'package' : 'single'}
+              onChange={(billing) => set('billing', billing)}
+            />
+          )}
+          {form.billing === 'package' && (
+            <Field label="Número de sessões do pacote" hint="Enquanto houver sessões por fazer, o app avisa na agenda.">
+              <input
+                className="input"
+                type="number"
+                inputMode="numeric"
+                min="2"
+                value={form.packageTotal}
+                onChange={(event) => set('packageTotal', event.target.value)}
+                placeholder="Ex.: 4"
+              />
+            </Field>
+          )}
           <div className="form-grid">
-            <Field label="Valor cobrado" hint="O valor é livre: muda conforme a sessão avulsa ou o pacote. Deixe em branco se não houver cobrança nesta sessão.">
+            <Field
+              label={form.billing === 'package' ? 'Valor do pacote' : 'Valor cobrado'}
+              hint={
+                form.billing === 'package'
+                  ? 'Valor combinado para todas as sessões.'
+                  : inPackage
+                    ? 'Sessão de pacote: normalmente não há cobrança.'
+                    : 'O valor é livre. Deixe em branco se não houver cobrança nesta sessão.'
+              }
+            >
               <input
                 className="input"
                 type="number"
@@ -325,29 +401,20 @@ export default function ProcedureFormScreen() {
                 placeholder="0,00"
               />
             </Field>
-            <Field label="Sessão ou pacote" hint="Opcional.">
-              <input
-                className="input"
-                value={form.sessionInfo}
-                onChange={(event) => set('sessionInfo', event.target.value)}
-                placeholder="Ex.: sessão avulsa ou sessão 2 de 4"
-                autoComplete="off"
-              />
+            <Field label="Forma de pagamento">
+              <select
+                className="select"
+                value={form.method}
+                onChange={(event) => setForm({ ...form, method: event.target.value as PaymentMethod, downPayment: '' })}
+              >
+                {METHOD_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
             </Field>
           </div>
-          <Field label="Forma de pagamento">
-            <select
-              className="select"
-              value={form.method}
-              onChange={(event) => setForm({ ...form, method: event.target.value as PaymentMethod, downPayment: '' })}
-            >
-              {METHOD_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </Field>
           {amount > 0 && form.method === 'promissory' && (
             <Field label="Entrada" hint="O restante é pago 15 dias depois do atendimento.">
               <input

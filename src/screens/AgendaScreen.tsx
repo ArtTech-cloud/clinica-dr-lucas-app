@@ -1,24 +1,49 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, Card, EmptyState, Field, IconButton, ListRow, PageHeader, Sheet, useToast } from '../components/ui';
+import { Badge, Button, Card, EmptyState, Field, IconButton, ListRow, PageHeader, Sheet, useToast } from '../components/ui';
 import { StatusBadge, TypeBadge } from '../components/domain';
 import { Icon } from '../components/icons';
 import { useStore } from '../lib/store';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { APPOINTMENT_LABELS, STATUS_LABELS, uid } from '../lib/procedures';
-import { addDays, fmtBRL, fmtFull, fmtWeekRange, fromKey, startOfWeek, todayKey, waLink, weekDays, weekdayIndex, WEEKDAYS_SHORT } from '../lib/dates';
-import { appointmentById, appointmentsOn, patientById } from '../lib/selectors';
+import {
+  addDays,
+  fmtBRL,
+  fmtFull,
+  fmtSmart,
+  fmtWeekRange,
+  fromKey,
+  startOfWeek,
+  todayKey,
+  waLink,
+  weekDays,
+  weekdayIndex,
+  WEEKDAYS_SHORT,
+} from '../lib/dates';
+import { appointmentById, appointmentsOn, openPackages, patientById, type PackageInfo } from '../lib/selectors';
 import type { Appointment, AppointmentStatus, AppointmentType } from '../lib/types';
 
-/** Agenda semanal (RF05): lista por dia, sem duração fixa nem horário comercial. */
+interface AppointmentPreset {
+  patientId: string;
+  type: AppointmentType;
+  notes: string;
+}
+
+type SheetState = null | { kind: 'view'; id: string } | { kind: 'new'; preset?: AppointmentPreset };
+
+/**
+ * Agenda semanal (RF05), com os avisos de pacotes em andamento:
+ * enquanto houver sessões por fazer, o paciente aparece aqui até a próxima sessão ser agendada.
+ */
 export default function AgendaScreen() {
   const { data } = useStore();
   const [weekStart, setWeekStart] = useState(startOfWeek(todayKey()));
   const [day, setDay] = useState(todayKey());
-  const [open, setOpen] = useState<null | 'new' | string>(null);
+  const [open, setOpen] = useState<SheetState>(null);
   const isPhone = useMediaQuery('(max-width: 699px)');
   const today = todayKey();
   const days = weekDays(weekStart);
+  const packages = openPackages(data);
   const nameOf = (id: string) => data.patients.find((p) => p.id === id)?.name ?? 'Paciente';
 
   function shiftWeek(delta: number) {
@@ -38,11 +63,34 @@ export default function AgendaScreen() {
         title="Agenda"
         subtitle={isPhone ? fmtFull(day) : `Semana de ${fmtWeekRange(weekStart)}`}
         actions={
-          <Button icon="plus" onClick={() => setOpen('new')}>
+          <Button icon="plus" onClick={() => setOpen({ kind: 'new' })}>
             Novo agendamento
           </Button>
         }
       />
+
+      {packages.length > 0 && (
+        <Card className="packages">
+          <div className="card-head">
+            <h2 className="card-title">Pacotes em andamento</h2>
+            <span className="small muted">Avisos de sessões a agendar</span>
+          </div>
+          <div className="list">
+            {packages.map((item) => (
+              <PackageRow
+                key={item.procedure.id}
+                item={item}
+                onSchedule={() =>
+                  setOpen({
+                    kind: 'new',
+                    preset: { patientId: item.patient.id, type: 'procedure', notes: `Sessão ${item.nextSession} de ${item.total} do pacote` },
+                  })
+                }
+              />
+            ))}
+          </div>
+        </Card>
+      )}
 
       <div className="toolbar">
         <IconButton label="Semana anterior" icon="chevronLeft" onClick={() => shiftWeek(-1)} />
@@ -84,11 +132,15 @@ export default function AgendaScreen() {
                     key={appointment.id}
                     type="button"
                     className={`appt type-${appointment.type} ${appointment.status}`}
-                    onClick={() => setOpen(appointment.id)}
+                    onClick={() => setOpen({ kind: 'view', id: appointment.id })}
                   >
                     <div className="appt-time">{appointment.time}</div>
                     <div className="appt-name">{nameOf(appointment.patientId)}</div>
-                    <div className="appt-type">{APPOINTMENT_LABELS[appointment.type]}</div>
+                    <div className="appt-type">
+                      {appointment.notes && appointment.notes.startsWith('Sessão')
+                        ? appointment.notes.replace(' do pacote', '')
+                        : APPOINTMENT_LABELS[appointment.type]}
+                    </div>
                   </button>
                 ))}
               </div>
@@ -104,7 +156,7 @@ export default function AgendaScreen() {
               {appointmentsOn(data, day).map((appointment) => (
                 <ListRow
                   key={appointment.id}
-                  onClick={() => setOpen(appointment.id)}
+                  onClick={() => setOpen({ kind: 'view', id: appointment.id })}
                   leading={
                     <span className="time-lead">
                       <strong>{appointment.time}</strong>
@@ -122,9 +174,39 @@ export default function AgendaScreen() {
         </Card>
       )}
 
-      <AppointmentSheet id={typeof open === 'string' ? open : undefined} onClose={() => setOpen(null)} />
-      <NewAppointmentSheet open={open === 'new'} defaultDate={day} onClose={() => setOpen(null)} />
+      <AppointmentSheet id={open?.kind === 'view' ? open.id : undefined} onClose={() => setOpen(null)} />
+      <NewAppointmentSheet open={open?.kind === 'new'} preset={open?.kind === 'new' ? open.preset : undefined} defaultDate={day} onClose={() => setOpen(null)} />
     </>
+  );
+}
+
+function PackageRow({ item, onSchedule }: { item: PackageInfo; onSchedule: () => void }) {
+  const next = item.nextAppointment;
+  return (
+    <div className="row">
+      <div className="row-lead">
+        <Icon name="clock" size={20} />
+      </div>
+      <div className="row-main">
+        <div className="row-title">
+          {item.patient.name} · {item.procedure.name}
+        </div>
+        <div className="row-sub">
+          {next
+            ? `Sessão ${item.nextSession} de ${item.total} agendada para ${fmtSmart(next.date)} às ${next.time}`
+            : `Sessão ${item.nextSession} de ${item.total} ainda sem data · ${item.remaining} ${item.remaining === 1 ? 'sessão restante' : 'sessões restantes'}`}
+        </div>
+      </div>
+      <div className="row-trail">
+        {next ? (
+          <Badge tone="green">Na agenda</Badge>
+        ) : (
+          <Button size="sm" onClick={onSchedule}>
+            Agendar sessão {item.nextSession}
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -243,7 +325,17 @@ function AppointmentSheet({ id, onClose }: { id?: string; onClose: () => void })
   );
 }
 
-function NewAppointmentSheet({ open, defaultDate, onClose }: { open: boolean; defaultDate: string; onClose: () => void }) {
+function NewAppointmentSheet({
+  open,
+  defaultDate,
+  preset,
+  onClose,
+}: {
+  open: boolean;
+  defaultDate: string;
+  preset?: AppointmentPreset;
+  onClose: () => void;
+}) {
   const { data, dispatch } = useStore();
   const toast = useToast();
   const [form, setForm] = useState({ patientId: '', date: defaultDate, time: '14:00', type: 'evaluation' as AppointmentType, notes: '' });
@@ -251,10 +343,16 @@ function NewAppointmentSheet({ open, defaultDate, onClose }: { open: boolean; de
 
   useEffect(() => {
     if (open) {
-      setForm({ patientId: '', date: defaultDate, time: '14:00', type: 'evaluation', notes: '' });
+      setForm({
+        patientId: preset?.patientId ?? '',
+        date: defaultDate,
+        time: '14:00',
+        type: preset?.type ?? 'evaluation',
+        notes: preset?.notes ?? '',
+      });
       setError('');
     }
-  }, [open, defaultDate]);
+  }, [open, defaultDate, preset]);
 
   function save() {
     if (!form.patientId) {

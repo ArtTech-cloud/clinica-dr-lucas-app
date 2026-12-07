@@ -23,6 +23,16 @@ export interface Anamnese {
   updatedAt?: string;
 }
 
+export interface Address {
+  cep: string;
+  street: string;
+  number: string;
+  complement: string;
+  district: string;
+  city: string;
+  state: string;
+}
+
 export type PhotoKind = 'before' | 'after' | 'montage';
 
 export interface Photo {
@@ -38,10 +48,17 @@ export interface Patient {
   name: string;
   /** AAAA-MM-DD, ou vazio quando desconhecida. */
   birthDate: string;
+  maritalStatus: MaritalStatus | '';
+  occupation: string;
+  /** Documentos de identificação. */
+  cpf: string;
+  rg: string;
+  /** Contatos. */
   whatsapp: string;
   /** Outro telefone para contato, além do WhatsApp. */
   phone: string;
-  maritalStatus: MaritalStatus | '';
+  email: string;
+  address: Address;
   imageAuthorization: ImageAuthorization;
   status: PatientStatus;
   /** "paper" = lançado a partir de ficha manuscrita. */
@@ -98,8 +115,12 @@ export interface Procedure {
   notes: string;
   photos: Photo[];
   payment: Payment;
-  /** Sessão avulsa ou pacote (por exemplo, "sessão 2 de 4"). */
-  sessionInfo: string;
+  /** Número de sessões contratadas no pacote (0 para atendimento avulso). */
+  packageTotal: number;
+  /** Número desta sessão dentro do pacote (0 para atendimento avulso). */
+  packageSession: number;
+  /** Atendimento que abriu o pacote ao qual esta sessão pertence. */
+  packageId?: string;
   returnDays: 15 | 20;
   returnAppointmentId?: string;
   /** Histórico lançado de ficha de papel, sem dados de pagamento. */

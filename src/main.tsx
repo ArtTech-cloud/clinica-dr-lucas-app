@@ -9,6 +9,10 @@ import './styles/base.css';
 import './styles/components.css';
 import App from './App';
 import { AppProviders } from './lib/store';
+import { startPhotoQueue } from './lib/photoQueue';
+
+// Fila de envio das fotos: recomeça sozinha quando o app volta a ficar visível.
+startPhotoQueue();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

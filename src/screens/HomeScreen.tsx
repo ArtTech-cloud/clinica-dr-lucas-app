@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
-import { Badge, Card, EmptyState, ListRow, PageHeader } from '../components/ui';
+import { discardDraft, fmtSavedAt, hasDraft, useDrafts } from '../lib/drafts';
+import { Badge, Button, Card, EmptyState, ListRow, PageHeader } from '../components/ui';
 import { Icon } from '../components/icons';
 import { TypeBadge } from '../components/domain';
 import { APPOINTMENT_LABELS } from '../lib/procedures';
@@ -15,7 +16,7 @@ import {
 } from '../lib/selectors';
 import { useStore } from '../lib/store';
 import { birthdayDayMessage, birthdayMonthMessage, notificationsBetween, type ClinicNotification } from '../lib/notifications';
-import type { Patient } from '../lib/types';
+import type { Appointment, Patient, StoreData } from '../lib/types';
 
 function dueLabel(due: string, ref: string): string {
   const n = diffDays(ref, due);
@@ -44,14 +45,17 @@ export default function HomeScreen() {
     <>
       <PageHeader
         title={`${greeting()}, Dr. Lucas`}
-        subtitle={fmtFull(today)}
+        subtitle={`${fmtFull(today)} · ${todayCountLabel(data, today)}`}
         actions={
-          <Link className="btn btn-secondary" to="/agenda">
+          <Link className="btn btn-secondary home-agenda" to="/agenda">
             <Icon name="calendar" size={18} />
             Ver agenda
           </Link>
         }
       />
+
+      <DraftsCard />
+      <TodayCard />
 
       <div className="tiles">
         <Card className="tile">
@@ -292,6 +296,162 @@ function NotificationsCard() {
       ) : (
         <EmptyState icon="bell" title="Nenhum aviso nos próximos 7 dias" />
       )}
+    </Card>
+  );
+}
+
+const toMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+
+function todayCountLabel(data: StoreData, today: string): string {
+  const n = activeAppointments(appointmentsOn(data, today)).length;
+  return n === 0 ? 'nenhum atendimento hoje' : n === 1 ? '1 atendimento hoje' : `${n} atendimentos hoje`;
+}
+
+/** "agora", "em 25 min", "em 2 h", "atrasado 10 min". */
+function untilLabel(time: string, now: Date): string {
+  const diff = toMinutes(time) - (now.getHours() * 60 + now.getMinutes());
+  if (diff < -5) return `atrasado ${-diff} min`;
+  if (diff <= 5) return 'agora';
+  if (diff < 60) return `em ${diff} min`;
+  return `às ${time}`;
+}
+
+const visitLink = (appointment: Appointment) => `/pacientes/${appointment.patientId}/procedimento?agendamento=${appointment.id}`;
+
+/**
+ * Tela "Hoje": o próximo paciente em destaque, com o botão para iniciar o atendimento guiado,
+ * e os demais horários do dia logo abaixo.
+ */
+function TodayCard() {
+  const { data } = useStore();
+  const today = todayKey();
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const list = activeAppointments(appointmentsOn(data, today));
+  // O próximo é o primeiro que ainda não passou (com 45 minutos de tolerância); se todos passaram, o primeiro em aberto.
+  const next = list.find((a) => toMinutes(a.time) >= nowMin - 45) ?? list[0];
+  const later = list.filter((a) => a !== next);
+  const patientOf = (id: string) => data.patients.find((p) => p.id === id);
+  const upcoming = !next
+    ? data.appointments
+        .filter((a) => a.status === 'scheduled' && a.date > today)
+        .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0]
+    : undefined;
+
+  if (!next) {
+    const patient = upcoming && patientOf(upcoming.patientId);
+    return (
+      <Card className="today today-empty">
+        <div className="today-kicker">Hoje</div>
+        <div className="today-name">Nenhum atendimento marcado</div>
+        {upcoming && patient && (
+          <div className="today-sub">
+            Próximo: {patient.name}, {fmtSmart(upcoming.date)} às {upcoming.time}
+          </div>
+        )}
+        <div className="today-actions">
+          <Link className="btn btn-secondary" to="/agenda?novo=1">
+            <Icon name="plus" size={18} />
+            Novo agendamento
+          </Link>
+        </div>
+      </Card>
+    );
+  }
+
+  const patient = patientOf(next.patientId);
+  const pkg = openPackages(data).find((item) => item.patient.id === next.patientId);
+  const balance = pendingBalances(data)
+    .filter((item) => item.patient.id === next.patientId)
+    .reduce((sum, item) => sum + item.amount, 0);
+  const resuming = hasDraft(`procedure:${next.patientId}:${next.id}`);
+
+  return (
+    <section className="today-wrap">
+      <div className="today">
+        <div className="today-kicker">Próximo · {untilLabel(next.time, now)}</div>
+        <div className="today-time">{next.time}</div>
+        <div className="today-name">{patient?.name ?? 'Paciente'}</div>
+        <div className="today-sub">
+          {next.notes && next.notes.startsWith('Sessão') ? next.notes : APPOINTMENT_LABELS[next.type]}
+          {pkg && !next.notes.startsWith('Sessão') && ` · pacote, sessão ${pkg.nextSession} de ${pkg.total}`}
+          {balance > 0 && ` · saldo em aberto ${fmtBRL(balance)}`}
+        </div>
+        <div className="today-actions">
+          <Link className="btn btn-lg today-start" to={visitLink(next)}>
+            <Icon name="check" size={18} />
+            {resuming ? 'Continuar atendimento' : 'Iniciar atendimento'}
+          </Link>
+          <Link className="btn btn-lg today-secondary" to={`/pacientes/${next.patientId}`}>
+            Prontuário
+          </Link>
+        </div>
+      </div>
+      {later.length > 0 && (
+        <Card>
+          <div className="card-head">
+            <h2 className="card-title">Depois, hoje</h2>
+          </div>
+          <div className="list">
+            {later.map((appointment) => (
+              <ListRow
+                key={appointment.id}
+                to={visitLink(appointment)}
+                leading={
+                  <span className="time-lead">
+                    <strong>{appointment.time}</strong>
+                  </span>
+                }
+                title={patientOf(appointment.patientId)?.name ?? 'Paciente'}
+                subtitle={APPOINTMENT_LABELS[appointment.type]}
+                trailing={<Icon name="chevronRight" size={18} />}
+              />
+            ))}
+          </div>
+        </Card>
+      )}
+    </section>
+  );
+}
+
+const DRAFT_ICONS = { procedure: 'check', patient: 'user', anamnese: 'clipboard', appointment: 'calendar' } as const;
+
+/** Rascunhos em aberto: o que ficou pela metade por uma ligação, um alarme ou o app fechado. */
+function DraftsCard() {
+  const drafts = useDrafts();
+  if (drafts.length === 0) return null;
+  return (
+    <Card className="drafts">
+      <div className="card-head">
+        <h2 className="card-title">Continuar de onde parou</h2>
+      </div>
+      <div className="list">
+        {drafts.map((draft) => (
+          <div className="row" key={draft.key}>
+            <div className="row-lead">
+              <Icon name={DRAFT_ICONS[draft.kind]} size={20} />
+            </div>
+            <Link className="row-main" to={draft.resumeTo}>
+              <div className="row-title">{draft.title}</div>
+              <div className="row-sub">Salvo {fmtSavedAt(draft.updatedAt)}</div>
+            </Link>
+            <div className="row-trail hstack">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  if (window.confirm(`Descartar "${draft.title}"? O que foi preenchido será apagado.`)) discardDraft(draft.key);
+                }}
+              >
+                Descartar
+              </Button>
+              <Link className="btn btn-primary btn-sm" to={draft.resumeTo}>
+                Continuar
+              </Link>
+            </div>
+          </div>
+        ))}
+      </div>
     </Card>
   );
 }

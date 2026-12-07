@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Button, IconButton } from '../components/ui';
+import { PhotoImg } from '../components/PhotoSlot';
 import { ApplicationMap } from '../components/ApplicationMap';
 import { useStore } from '../lib/store';
 import { patientById, timeline } from '../lib/selectors';
@@ -109,7 +110,7 @@ function Panel({ label, item }: { label: string; item: PickItem }) {
   return (
     <div className="compare-panel">
       <div className="compare-img">
-        {item.points ? <ApplicationMap points={item.points} /> : <img src={item.src ?? ''} alt={`${label} — ${item.label}`} />}
+        {item.points ? <ApplicationMap points={item.points} /> : <PhotoImg src={item.src ?? ''} alt={`${label} — ${item.label}`} />}
       </div>
       <div className="compare-label">
         <b className="display">{label}</b>

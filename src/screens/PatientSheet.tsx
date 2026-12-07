@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Field, Sheet, useToast } from '../components/ui';
 import { useStore } from '../lib/store';
+import { Icon } from '../components/icons';
+import { fmtSavedAt, useDraft } from '../lib/drafts';
 import { MARITAL_LABELS, uid } from '../lib/procedures';
 import type { ImageAuthorization, MaritalStatus, Patient } from '../lib/types';
 
@@ -42,38 +44,45 @@ export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
   const { dispatch } = useStore();
   const navigate = useNavigate();
   const toast = useToast();
-  const [form, setForm] = useState<Form>(EMPTY);
+  // Rascunho salvo a cada campo: uma ligação, a troca de app ou o fechamento do app não perdem o cadastro.
+  const [form, setForm, draft] = useDraft<Form>(
+    open ? `patient:${patient?.id ?? 'new'}` : null,
+    () => {
+      if (!patient) return EMPTY;
+      const address = patient.address;
+      return {
+        name: patient.name,
+        birthDate: patient.birthDate,
+        maritalStatus: patient.maritalStatus ?? '',
+        occupation: patient.occupation ?? '',
+        cpf: patient.cpf ?? '',
+        rg: patient.rg ?? '',
+        whatsapp: patient.whatsapp,
+        phone: patient.phone ?? '',
+        email: patient.email ?? '',
+        cep: address?.cep ?? '',
+        street: address?.street ?? '',
+        number: address?.number ?? '',
+        complement: address?.complement ?? '',
+        district: address?.district ?? '',
+        city: address?.city ?? '',
+        state: address?.state ?? '',
+        imageAuthorization: patient.imageAuthorization,
+        paper: patient.origin === 'paper',
+      };
+    },
+    {
+      kind: 'patient',
+      title: patient ? `Cadastro de ${patient.name}` : 'Novo paciente',
+      resumeTo: patient ? `/pacientes/${patient.id}?editar=1` : '/pacientes?novo=1',
+      patientId: patient?.id,
+    },
+  );
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!open) return;
-    const address = patient?.address;
-    setForm(
-      patient
-        ? {
-            name: patient.name,
-            birthDate: patient.birthDate,
-            maritalStatus: patient.maritalStatus ?? '',
-            occupation: patient.occupation ?? '',
-            cpf: patient.cpf ?? '',
-            rg: patient.rg ?? '',
-            whatsapp: patient.whatsapp,
-            phone: patient.phone ?? '',
-            email: patient.email ?? '',
-            cep: address?.cep ?? '',
-            street: address?.street ?? '',
-            number: address?.number ?? '',
-            complement: address?.complement ?? '',
-            district: address?.district ?? '',
-            city: address?.city ?? '',
-            state: address?.state ?? '',
-            imageAuthorization: patient.imageAuthorization,
-            paper: patient.origin === 'paper',
-          }
-        : EMPTY,
-    );
-    setError('');
-  }, [open, patient]);
+    if (open) setError('');
+  }, [open]);
 
   function save() {
     if (!form.name.trim()) {
@@ -102,6 +111,7 @@ export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
       imageAuthorization: form.imageAuthorization,
     };
 
+    draft.clear();
     if (patient) {
       dispatch({ type: 'UPDATE_PATIENT', id: patient.id, patch: data });
       toast('Cadastro atualizado.');
@@ -116,7 +126,9 @@ export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
       };
       dispatch({ type: 'ADD_PATIENT', patient: created });
       toast('Paciente cadastrado.');
+      onClose();
       navigate(`/pacientes/${created.id}`);
+      return;
     }
     onClose();
   }
@@ -138,6 +150,15 @@ export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
         </>
       }
     >
+      {draft.restoredAt && (
+        <div className="notice" style={{ marginBottom: 14 }}>
+          <Icon name="refresh" size={18} />
+          <span className="grow">Cadastro ainda não salvo, recuperado de {fmtSavedAt(draft.restoredAt)}.</span>
+          <button type="button" className="link" onClick={draft.discard}>
+            Descartar
+          </button>
+        </div>
+      )}
       <div className="form">
         <h3 className="sheet-section">Dados pessoais</h3>
         <Field label="Nome completo">

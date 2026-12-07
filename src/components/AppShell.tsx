@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { Icon, type IconName } from './icons';
+import { Sheet } from './ui';
 import { useStore } from '../lib/store';
 
 const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
@@ -15,6 +17,12 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
 export function AppShell() {
   const { session, logout, resetDemo } = useStore();
   const navigate = useNavigate();
+  const [newOpen, setNewOpen] = useState(false);
+
+  function go(to: string) {
+    setNewOpen(false);
+    navigate(to);
+  }
 
   function handleLogout() {
     logout();
@@ -83,7 +91,37 @@ export function AppShell() {
             <span>{item.label}</span>
           </NavLink>
         ))}
+        <button type="button" className="tab" onClick={() => setNewOpen(true)}>
+          <Icon name="plus" size={22} />
+          <span>Novo</span>
+        </button>
       </nav>
+
+      <Sheet open={newOpen} onClose={() => setNewOpen(false)} title="Novo">
+        <div className="new-menu">
+          <button type="button" className="new-option" onClick={() => go('/agenda?novo=1')}>
+            <Icon name="calendar" size={22} />
+            <span>
+              <strong>Agendamento</strong>
+              <small>Avaliação, procedimento ou retorno</small>
+            </span>
+          </button>
+          <button type="button" className="new-option" onClick={() => go('/pacientes?novo=1')}>
+            <Icon name="user" size={22} />
+            <span>
+              <strong>Paciente</strong>
+              <small>Cadastro com os dados básicos</small>
+            </span>
+          </button>
+          <button type="button" className="new-option" onClick={() => go('/pacientes')}>
+            <Icon name="check" size={22} />
+            <span>
+              <strong>Atendimento sem agendamento</strong>
+              <small>Escolha o paciente e toque em Iniciar atendimento</small>
+            </span>
+          </button>
+        </div>
+      </Sheet>
     </div>
   );
 }

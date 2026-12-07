@@ -3,33 +3,32 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { Button, Field } from '../components/ui';
 import { useStore } from '../lib/store';
 
-/**
- * Senha de acesso da demonstração publicada. É definida apenas no build (VITE_DEMO_KEY).
- * Sem ela, o acesso local continua aberto: qualquer e-mail e senha de 4 caracteres.
- */
-const ACCESS_KEY = import.meta.env.VITE_DEMO_KEY as string | undefined;
-
 export default function LoginScreen() {
   const { session, login } = useStore();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
   if (session) return <Navigate to="/" replace />;
 
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
       setError('Informe um e-mail válido.');
       return;
     }
-    if (ACCESS_KEY ? password !== ACCESS_KEY : password.length < 4) {
-      setError(ACCESS_KEY ? 'Senha incorreta.' : 'A senha precisa ter pelo menos 4 caracteres.');
-      return;
+    // A conferência da senha fica no adaptador da nuvem (lib/cloud.ts).
+    setBusy(true);
+    try {
+      await login(email.trim().toLowerCase(), password);
+      navigate('/', { replace: true });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Não foi possível entrar.');
+    } finally {
+      setBusy(false);
     }
-    login(email.trim().toLowerCase());
-    navigate('/', { replace: true });
   }
 
   return (
@@ -65,12 +64,12 @@ export default function LoginScreen() {
               {error}
             </p>
           )}
-          <Button type="submit" size="lg" full>
-            Entrar
+          <Button type="submit" size="lg" full disabled={busy}>
+            {busy ? 'Entrando…' : 'Entrar'}
           </Button>
         </form>
         <p className="login-note">
-          {ACCESS_KEY
+          {import.meta.env.VITE_DEMO_KEY
             ? 'Demonstração: os dados exibidos são fictícios e ficam apenas neste aparelho. Use o seu e-mail e a senha enviada pelo Arthur.'
             : 'Versão de demonstração: os dados exibidos são fictícios. Entre com qualquer e-mail e uma senha de pelo menos 4 caracteres.'}
         </p>

@@ -29,8 +29,9 @@ export default function App() {
             <Route path="/agenda" element={<AgendaScreen />} />
             <Route path="/pacientes" element={<PatientsScreen />} />
             <Route path="/pacientes/:id" element={<PatientScreen />} />
-            <Route path="/pacientes/:id/procedimento" element={<ProcedureFormScreen />} />
           </Route>
+          {/* Atendimento guiado em tela cheia, sem o menu, para aproveitar o espaço do iPad e do iPhone. */}
+          <Route path="/pacientes/:id/procedimento" element={<ProcedureFormScreen />} />
           <Route path="/pacientes/:id/comparar" element={<CompareScreen />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

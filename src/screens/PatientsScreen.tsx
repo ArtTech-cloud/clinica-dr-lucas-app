@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Avatar, Badge, Button, EmptyState, PageHeader } from '../components/ui';
 import { AuthorizationBadge, PaymentBadge } from '../components/domain';
 import { Icon } from '../components/icons';
@@ -46,7 +46,12 @@ function PatientRow({ patient }: { patient: Patient }) {
 export default function PatientsScreen() {
   const { data } = useStore();
   const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(false);
+  const [params, setParams] = useSearchParams();
+  // "?novo=1" abre o cadastro (atalho da barra inferior e retomada de rascunho).
+  const [open, setOpen] = useState(params.get('novo') === '1');
+  useEffect(() => {
+    if (params.get('novo') === '1') setOpen(true);
+  }, [params]);
   const search = normalize(query);
   const digits = search.replace(/\D/g, '');
 
@@ -100,7 +105,13 @@ export default function PatientsScreen() {
         )}
       </div>
 
-      <PatientSheet open={open} onClose={() => setOpen(false)} />
+      <PatientSheet
+        open={open}
+        onClose={() => {
+          setOpen(false);
+          if (params.has('novo')) setParams({}, { replace: true });
+        }}
+      />
     </>
   );
 }

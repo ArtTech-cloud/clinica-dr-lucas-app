@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Badge, Button, Card, EmptyState, Field, IconButton, ListRow, PageHeader, Sheet, useToast } from '../components/ui';
 import { StatusBadge, TypeBadge } from '../components/domain';
 import { Icon } from '../components/icons';
 import { ClosePackageSheet } from '../components/ClosePackageSheet';
 import { useStore } from '../lib/store';
+import { fmtSavedAt, hasDraft, useDraft } from '../lib/drafts';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { APPOINTMENT_LABELS, STATUS_LABELS, uid } from '../lib/procedures';
 import {
@@ -40,7 +41,11 @@ export default function AgendaScreen() {
   const { data } = useStore();
   const [weekStart, setWeekStart] = useState(startOfWeek(todayKey()));
   const [day, setDay] = useState(todayKey());
-  const [open, setOpen] = useState<SheetState>(null);
+  const [params, setParams] = useSearchParams();
+  // "?novo=1" abre o novo agendamento (atalho da barra inferior e retomada de rascunho).
+  const [open, setOpen] = useState<SheetState>(() =>
+    params.get('novo') === '1' ? { kind: 'new', preset: params.get('paciente') ? { patientId: params.get('paciente')!, type: 'procedure', notes: params.get('obs') ?? '' } : undefined } : null,
+  );
   const [closing, setClosing] = useState<PackageInfo | null>(null);
   const isPhone = useMediaQuery('(max-width: 699px)');
   const today = todayKey();
@@ -54,24 +59,22 @@ export default function AgendaScreen() {
     setDay(next);
   }
 
+  // Atalho "Novo" usado com a agenda já aberta.
+  useEffect(() => {
+    if (params.get('novo') === '1') setOpen((current) => current ?? { kind: 'new' });
+  }, [params]);
+
+  function closeSheet() {
+    setOpen(null);
+    if (params.has('novo')) setParams({}, { replace: true });
+  }
+
   function goToday() {
     setWeekStart(startOfWeek(today));
     setDay(today);
   }
 
-  return (
-    <>
-      <PageHeader
-        title="Agenda"
-        subtitle={isPhone ? fmtFull(day) : `Semana de ${fmtWeekRange(weekStart)}`}
-        actions={
-          <Button icon="plus" onClick={() => setOpen({ kind: 'new' })}>
-            Novo agendamento
-          </Button>
-        }
-      />
-
-      {packages.length > 0 && (
+  const packagesCard = packages.length > 0 && (
         <Card className="packages">
           <div className="card-head">
             <h2 className="card-title">Pacotes em andamento</h2>
@@ -93,12 +96,31 @@ export default function AgendaScreen() {
             ))}
           </div>
         </Card>
-      )}
+      );
+
+  return (
+    <>
+      <PageHeader
+        title="Agenda"
+        subtitle={isPhone ? fmtFull(day) : `Semana de ${fmtWeekRange(weekStart)}`}
+        actions={
+          <Button icon="plus" onClick={() => setOpen({ kind: 'new' })}>
+            Novo agendamento
+          </Button>
+        }
+      />
+
+      {!isPhone && packagesCard}
 
       <div className="toolbar">
         <IconButton label="Semana anterior" icon="chevronLeft" onClick={() => shiftWeek(-1)} />
         {isPhone ? (
           <div className="chips grow">
+            {!days.includes(today) && (
+              <button type="button" className="chip" onClick={goToday}>
+                Hoje
+              </button>
+            )}
             {days.map((key) => (
               <button
                 key={key}
@@ -177,9 +199,11 @@ export default function AgendaScreen() {
         </Card>
       )}
 
-      <AppointmentSheet id={open?.kind === 'view' ? open.id : undefined} onClose={() => setOpen(null)} />
+      {isPhone && packagesCard && <div style={{ marginTop: 16 }}>{packagesCard}</div>}
+
+      <AppointmentSheet id={open?.kind === 'view' ? open.id : undefined} onClose={closeSheet} />
       <ClosePackageSheet item={closing} onClose={() => setClosing(null)} />
-      <NewAppointmentSheet open={open?.kind === 'new'} preset={open?.kind === 'new' ? open.preset : undefined} defaultDate={day} onClose={() => setOpen(null)} />
+      <NewAppointmentSheet open={open?.kind === 'new'} preset={open?.kind === 'new' ? open.preset : undefined} defaultDate={day} onClose={closeSheet} />
     </>
   );
 }
@@ -258,7 +282,10 @@ function AppointmentSheet({ id, onClose }: { id?: string; onClose: () => void })
             <Button variant="secondary" onClick={() => setStatus('no_show')}>
               Não compareceu
             </Button>
-            <Button onClick={() => setStatus('done')}>Realizado</Button>
+            {/* O caminho principal é "Iniciar atendimento", que registra o procedimento e já marca como realizado. */}
+            <Button variant="ghost" onClick={() => setStatus('done')}>
+              Só marcar realizado
+            </Button>
           </>
         ) : (
           <Button variant="secondary" onClick={() => setStatus('scheduled')}>
@@ -299,14 +326,14 @@ function AppointmentSheet({ id, onClose }: { id?: string; onClose: () => void })
           )}
         </dl>
       )}
-      {patient && appointment && (
+      {patient && appointment && appointment.status === 'scheduled' && (
         <Link
-          className="btn btn-secondary btn-full"
+          className="btn btn-primary btn-lg btn-full"
           to={`/pacientes/${patient.id}/procedimento?agendamento=${appointment.id}`}
           onClick={onClose}
         >
-          <Icon name="plus" size={18} />
-          Registrar procedimento deste atendimento
+          <Icon name="check" size={18} />
+          {hasDraft(`procedure:${patient.id}:${appointment.id}`) ? 'Continuar atendimento' : 'Iniciar atendimento'}
         </Link>
       )}
       {patient && (
@@ -345,21 +372,30 @@ function NewAppointmentSheet({
 }) {
   const { data, dispatch } = useStore();
   const toast = useToast();
-  const [form, setForm] = useState({ patientId: '', date: defaultDate, time: '14:00', type: 'evaluation' as AppointmentType, notes: '' });
+  // Rascunho salvo a cada campo, para não perder o agendamento numa ligação ou troca de app.
+  const [form, setForm, draft] = useDraft(
+    open ? `appointment:new:${preset?.patientId ?? 'livre'}` : null,
+    () => ({
+      patientId: preset?.patientId ?? '',
+      date: defaultDate,
+      time: '14:00',
+      type: (preset?.type ?? 'evaluation') as AppointmentType,
+      notes: preset?.notes ?? '',
+    }),
+    {
+      kind: 'appointment',
+      title: 'Novo agendamento',
+      resumeTo: preset
+        ? `/agenda?novo=1&paciente=${preset.patientId}&obs=${encodeURIComponent(preset.notes)}`
+        : '/agenda?novo=1',
+      patientId: preset?.patientId,
+    },
+  );
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (open) {
-      setForm({
-        patientId: preset?.patientId ?? '',
-        date: defaultDate,
-        time: '14:00',
-        type: preset?.type ?? 'evaluation',
-        notes: preset?.notes ?? '',
-      });
-      setError('');
-    }
-  }, [open, defaultDate, preset]);
+    if (open) setError('');
+  }, [open]);
 
   function save() {
     if (!form.patientId) {
@@ -380,6 +416,7 @@ function NewAppointmentSheet({
       notes: form.notes.trim(),
     };
     dispatch({ type: 'ADD_APPOINTMENT', appointment });
+    draft.clear();
     toast(`Agendamento incluído em ${fmtFull(appointment.date)}.`);
     onClose();
   }
@@ -402,6 +439,15 @@ function NewAppointmentSheet({
       }
     >
       <div className="form">
+        {draft.restoredAt && (
+          <div className="notice">
+            <Icon name="refresh" size={18} />
+            <span className="grow">Agendamento ainda não salvo, recuperado de {fmtSavedAt(draft.restoredAt)}.</span>
+            <button type="button" className="link" onClick={draft.discard}>
+              Descartar
+            </button>
+          </div>
+        )}
         <Field label="Paciente">
           <select className="select" value={form.patientId} onChange={(event) => setForm({ ...form, patientId: event.target.value })}>
             <option value="">Selecione</option>

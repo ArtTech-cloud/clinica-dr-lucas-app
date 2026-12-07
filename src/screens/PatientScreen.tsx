@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Avatar, Badge, Button, Card, EmptyState, Field, Segmented, Sheet, Tabs, useToast } from '../components/ui';
 import { Icon } from '../components/icons';
 import { PaymentBadge } from '../components/domain';
 import { ApplicationMap } from '../components/ApplicationMap';
-import { PhotoSlot } from '../components/PhotoSlot';
+import { PhotoImg, PhotoSlot } from '../components/PhotoSlot';
 import { useStore } from '../lib/store';
+import { fmtSavedAt, hasDraft, useDraft } from '../lib/drafts';
 import { age, fmtBRL, fmtSmart, todayKey, waLink } from '../lib/dates';
 import { HEALTH_CONDITIONS, HEALTH_QUESTIONS, MARITAL_LABELS, anamneseHighlights, uid } from '../lib/procedures';
 import { patientById, proceduresFor, timeline, type TimelineEntry } from '../lib/selectors';
@@ -16,8 +17,8 @@ type TabId = 'timeline' | 'record' | 'anamnese' | 'procedures';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'timeline', label: 'Linha do tempo' },
-  { id: 'record', label: 'Cadastro' },
   { id: 'anamnese', label: 'Anamnese' },
+  { id: 'record', label: 'Cadastro' },
   { id: 'procedures', label: 'Procedimentos' },
 ];
 
@@ -73,9 +74,14 @@ export default function PatientScreen() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const { data, dispatch } = useStore();
-  const [tab, setTab] = useState<TabId>('timeline');
+  const [params, setParams] = useSearchParams();
+  const initialTab = params.get('aba') as TabId | null;
+  const [tab, setTab] = useState<TabId>(initialTab && TABS.some((t) => t.id === initialTab) ? initialTab : 'timeline');
   const [importOpen, setImportOpen] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
+  // "?editar=1" reabre o cadastro (por exemplo, ao continuar um rascunho pela tela Início).
+  const [editOpen, setEditOpen] = useState(params.get('editar') === '1');
+  /** Endereço do atendimento que abriu a anamnese, para voltar a ele depois de salvar. */
+  const backTo = params.get('voltar');
   const patient = patientById(data, id);
 
   if (!patient) {
@@ -135,7 +141,7 @@ export default function PatientScreen() {
             Importar foto
           </Button>
           <Button icon="plus" onClick={() => navigate(`/pacientes/${patient.id}/procedimento`)}>
-            Registrar procedimento
+            {hasDraft(`procedure:${patient.id}:avulso`) ? 'Continuar atendimento' : 'Iniciar atendimento'}
           </Button>
         </div>
       </header>
@@ -191,11 +197,31 @@ export default function PatientScreen() {
 
       {tab === 'timeline' && <TimelineTab entries={entries} patientId={patient.id} />}
       {tab === 'record' && <RecordTab patient={patient} />}
-      {tab === 'anamnese' && <AnamneseTab patientId={patient.id} anamnese={patient.anamnese} />}
+      {tab === 'anamnese' && (
+        <AnamneseTab
+          patientId={patient.id}
+          patientName={patient.name}
+          anamnese={patient.anamnese}
+          backTo={backTo}
+          onSaved={() => {
+            if (backTo) navigate(backTo, { replace: true });
+          }}
+        />
+      )}
       {tab === 'procedures' && <ProceduresTab procedures={procedures} />}
 
       <ImportPhotoSheet open={importOpen} onClose={() => setImportOpen(false)} patientId={patient.id} />
-      <PatientSheet open={editOpen} onClose={() => setEditOpen(false)} patient={patient} />
+      <PatientSheet
+        open={editOpen}
+        onClose={() => {
+          setEditOpen(false);
+          if (params.has('editar')) {
+            params.delete('editar');
+            setParams(params, { replace: true });
+          }
+        }}
+        patient={patient}
+      />
     </>
   );
 }
@@ -276,7 +302,7 @@ function TimelineItem({ entry, onCompare }: { entry: TimelineEntry; onCompare: (
           <div className="photo-row">
             {photos.map((photo) => (
               <button key={photo.id} type="button" className="photo" onClick={onCompare} aria-label="Comparar antes e depois">
-                <img src={photo.src} alt="" />
+                <PhotoImg src={photo.src} alt="" />
               </button>
             ))}
           </div>
@@ -358,18 +384,34 @@ function RecordTab({ patient }: { patient: Patient }) {
 
 /* ---------- Anamnese ---------- */
 
-function AnamneseTab({ patientId, anamnese }: { patientId: string; anamnese?: Anamnese }) {
+function AnamneseTab({
+  patientId,
+  patientName,
+  anamnese,
+  backTo,
+  onSaved,
+}: {
+  patientId: string;
+  patientName: string;
+  anamnese?: Anamnese;
+  backTo: string | null;
+  onSaved: () => void;
+}) {
   const { dispatch } = useStore();
   const toast = useToast();
-  const [form, setForm] = useState<Anamnese>({ ...EMPTY_ANAMNESE, ...anamnese });
-
-  useEffect(() => {
-    setForm({ ...EMPTY_ANAMNESE, ...anamnese });
-  }, [anamnese]);
+  // Rascunho salvo a cada resposta: uma ligação ou a troca de app não perdem o que já foi preenchido.
+  const [form, setForm, draft] = useDraft<Anamnese>(`anamnese:${patientId}`, () => ({ ...EMPTY_ANAMNESE, ...anamnese }), {
+    kind: 'anamnese',
+    title: `Anamnese de ${patientName}`,
+    resumeTo: `/pacientes/${patientId}?aba=anamnese${backTo ? `&voltar=${encodeURIComponent(backTo)}` : ''}`,
+    patientId,
+  });
 
   function save() {
     dispatch({ type: 'UPDATE_PATIENT', id: patientId, patch: { anamnese: { ...form, updatedAt: new Date().toISOString() } } });
-    toast('Anamnese salva.');
+    draft.clear();
+    toast(backTo ? 'Anamnese salva. Voltando ao atendimento.' : 'Anamnese salva.');
+    onSaved();
   }
 
   type TextKey = Exclude<keyof Anamnese, 'answers' | 'updatedAt'>;
@@ -385,6 +427,15 @@ function AnamneseTab({ patientId, anamnese }: { patientId: string; anamnese?: An
   return (
     <Card className="card-pad">
       <div className="form">
+        {draft.restoredAt && (
+          <div className="notice">
+            <Icon name="refresh" size={18} />
+            <span className="grow">Anamnese ainda não salva, recuperada de {fmtSavedAt(draft.restoredAt)}.</span>
+            <button type="button" className="link" onClick={draft.discard}>
+              Descartar
+            </button>
+          </div>
+        )}
         {highlights.length > 0 && (
           <div className="notice notice-amber">
             <Icon name="alert" size={18} />
@@ -459,8 +510,8 @@ function AnamneseTab({ patientId, anamnese }: { patientId: string; anamnese?: An
           <input className="input" type="date" {...bind('consentSignedAt')} />
         </Field>
 
-        <div className="hstack wrap">
-          <Button onClick={save}>Salvar anamnese</Button>
+        <div className="hstack wrap form-savebar">
+          <Button onClick={save}>{backTo ? 'Salvar e voltar ao atendimento' : 'Salvar anamnese'}</Button>
           {form.updatedAt && <span className="small muted">Última alteração em {fmtSmart(form.updatedAt.slice(0, 10))}</span>}
         </div>
       </div>

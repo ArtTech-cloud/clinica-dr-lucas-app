@@ -1781,3 +1781,25 @@ input[type='time'].input {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* No celular, as ações do pacote descem para uma linha própria, abaixo do nome. */
+@media (max-width: 699px) {
+  .packages .card-head {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .packages .row {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .packages .row-main {
+    flex: 1 1 calc(100% - 62px);
+  }
+  .packages .row-title {
+    white-space: normal;
+  }
+  .packages .row-trail {
+    flex: 1 1 100%;
+    padding-left: 62px;
+  }
+}

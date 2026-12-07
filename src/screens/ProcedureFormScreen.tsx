@@ -37,8 +37,11 @@ export default function ProcedureFormScreen() {
   const linked = appointmentById(data, params.get('agendamento') ?? undefined);
   // O agendamento só é aproveitado quando é do mesmo paciente.
   const appointment = linked && linked.patientId === id ? linked : undefined;
+  // Retoque (registro feito a partir de um retorno) não conta como sessão de pacote.
+  const isTouchUp = appointment?.type === 'return';
   // Pacote do paciente que ainda tem sessões por fazer.
-  const openPackage = openPackages(data).find((item) => item.patient.id === id);
+  const openPackage = isTouchUp ? undefined : openPackages(data).find((item) => item.patient.id === id);
+  const sessionPrice = openPackage?.procedure.packageSessionPrice ?? 0;
 
   const [form, setForm] = useState(() => ({
     date: appointment?.date ?? todayKey(),
@@ -55,7 +58,10 @@ export default function ProcedureFormScreen() {
     quantityMl: '',
     billing: (openPackage ? 'fromPackage' : 'single') as Billing,
     packageTotal: '',
-    amount: '',
+    packageName: '',
+    packageSessionPrice: '',
+    // O pacote é pago por sessão: a sessão de um pacote já vem com o valor combinado, que pode ser alterado.
+    amount: openPackage && sessionPrice > 0 ? String(sessionPrice) : '',
     method: 'pix' as PaymentMethod,
     status: 'paid' as 'paid' | 'pending',
     downPayment: '',
@@ -131,11 +137,14 @@ export default function ProcedureFormScreen() {
       ]
         .filter((photo) => photo.src)
         .map((photo) => ({ id: uid(), kind: photo.kind as 'before' | 'after', date: form.date, src: photo.src })),
-      // Sem valor, não há cobrança nesta sessão (por exemplo, sessão de pacote já paga).
+      // Sem valor, não há cobrança nesta sessão.
       payment: { amount, method: form.method, status: amount > 0 ? form.status : 'paid', downPayment: down },
       packageTotal,
       packageSession: form.billing === 'package' ? 1 : inPackage ? openPackage.nextSession : 0,
       packageId: inPackage ? openPackage.procedure.id : undefined,
+      ...(form.billing === 'package'
+        ? { packageName: form.packageName.trim(), packageSessionPrice: num(form.packageSessionPrice) }
+        : {}),
       returnDays: form.interval === '20' ? 20 : 15,
       historic: false,
       createdAt: new Date().toISOString(),
@@ -341,8 +350,8 @@ export default function ProcedureFormScreen() {
               <div className="notice">
                 <Icon name="clock" size={18} />
                 <span>
-                  Este paciente tem um pacote em andamento de {openPackage.procedure.name.toLowerCase()}: {openPackage.used} de{' '}
-                  {openPackage.total} sessões realizadas, {openPackage.remaining} por fazer.
+                  Este paciente tem um pacote em andamento ({openPackage.name}): {openPackage.used} de {openPackage.total}{' '}
+                  sessões realizadas, {openPackage.remaining} por fazer. O pacote é pago por sessão.
                 </span>
               </div>
               <Segmented<'fromPackage' | 'single'>
@@ -352,7 +361,13 @@ export default function ProcedureFormScreen() {
                   { value: 'single', label: 'Sessão avulsa' },
                 ]}
                 value={form.billing === 'single' ? 'single' : 'fromPackage'}
-                onChange={(billing) => set('billing', billing)}
+                onChange={(billing) =>
+                  setForm((current) => ({
+                    ...current,
+                    billing,
+                    amount: billing === 'fromPackage' && sessionPrice > 0 ? String(sessionPrice) : current.amount,
+                  }))
+                }
               />
             </>
           ) : (
@@ -366,28 +381,67 @@ export default function ProcedureFormScreen() {
               onChange={(billing) => set('billing', billing)}
             />
           )}
+          {isTouchUp && (
+            <div className="notice">
+              <Icon name="clock" size={18} />
+              <span>Registro de retorno: o retoque não conta como sessão de pacote.</span>
+            </div>
+          )}
           {form.billing === 'package' && (
-            <Field label="Número de sessões do pacote" hint="Enquanto houver sessões por fazer, o app avisa na agenda.">
-              <input
-                className="input"
-                type="number"
-                inputMode="numeric"
-                min="2"
-                value={form.packageTotal}
-                onChange={(event) => set('packageTotal', event.target.value)}
-                placeholder="Ex.: 4"
-              />
-            </Field>
+            <>
+              <Field
+                label="Descrição do pacote"
+                hint="Opcional. O pacote pode reunir procedimentos diferentes. Em branco, usa o procedimento deste atendimento."
+              >
+                <input
+                  className="input"
+                  value={form.packageName}
+                  onChange={(event) => set('packageName', event.target.value)}
+                  placeholder="Ex.: 2 sessões de botox + 2 de preenchimento labial"
+                  autoComplete="off"
+                />
+              </Field>
+              <div className="form-grid">
+                <Field label="Número de sessões do pacote" hint="Enquanto houver sessões por fazer, o app avisa na agenda.">
+                  <input
+                    className="input"
+                    type="number"
+                    inputMode="numeric"
+                    min="2"
+                    value={form.packageTotal}
+                    onChange={(event) => set('packageTotal', event.target.value)}
+                    placeholder="Ex.: 4"
+                  />
+                </Field>
+                <Field label="Valor combinado por sessão" hint="Opcional. Vem preenchido ao registrar as próximas sessões.">
+                  <input
+                    className="input"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    value={form.packageSessionPrice}
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        packageSessionPrice: event.target.value,
+                        // Na primeira sessão, o valor cobrado acompanha o valor por sessão enquanto não for alterado.
+                        amount: current.amount === current.packageSessionPrice ? event.target.value : current.amount,
+                      }))
+                    }
+                    placeholder="0,00"
+                  />
+                </Field>
+              </div>
+            </>
           )}
           <div className="form-grid">
             <Field
-              label={form.billing === 'package' ? 'Valor do pacote' : 'Valor cobrado'}
+              label={form.billing === 'single' ? 'Valor cobrado' : 'Valor desta sessão'}
               hint={
-                form.billing === 'package'
-                  ? 'Valor combinado para todas as sessões.'
-                  : inPackage
-                    ? 'Sessão de pacote: normalmente não há cobrança.'
-                    : 'O valor é livre. Deixe em branco se não houver cobrança nesta sessão.'
+                form.billing === 'single'
+                  ? 'O valor é livre. Deixe em branco se não houver cobrança nesta sessão.'
+                  : 'O pacote é pago por sessão: informe o que foi cobrado hoje.'
               }
             >
               <input

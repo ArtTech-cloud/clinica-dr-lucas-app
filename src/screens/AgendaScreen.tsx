@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Badge, Button, Card, EmptyState, Field, IconButton, ListRow, PageHeader, Sheet, useToast } from '../components/ui';
 import { StatusBadge, TypeBadge } from '../components/domain';
 import { Icon } from '../components/icons';
+import { ClosePackageSheet } from '../components/ClosePackageSheet';
 import { useStore } from '../lib/store';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { APPOINTMENT_LABELS, STATUS_LABELS, uid } from '../lib/procedures';
@@ -40,6 +41,7 @@ export default function AgendaScreen() {
   const [weekStart, setWeekStart] = useState(startOfWeek(todayKey()));
   const [day, setDay] = useState(todayKey());
   const [open, setOpen] = useState<SheetState>(null);
+  const [closing, setClosing] = useState<PackageInfo | null>(null);
   const isPhone = useMediaQuery('(max-width: 699px)');
   const today = todayKey();
   const days = weekDays(weekStart);
@@ -86,6 +88,7 @@ export default function AgendaScreen() {
                     preset: { patientId: item.patient.id, type: 'procedure', notes: `Sessão ${item.nextSession} de ${item.total} do pacote` },
                   })
                 }
+                onCloseRequest={() => setClosing(item)}
               />
             ))}
           </div>
@@ -175,12 +178,13 @@ export default function AgendaScreen() {
       )}
 
       <AppointmentSheet id={open?.kind === 'view' ? open.id : undefined} onClose={() => setOpen(null)} />
+      <ClosePackageSheet item={closing} onClose={() => setClosing(null)} />
       <NewAppointmentSheet open={open?.kind === 'new'} preset={open?.kind === 'new' ? open.preset : undefined} defaultDate={day} onClose={() => setOpen(null)} />
     </>
   );
 }
 
-function PackageRow({ item, onSchedule }: { item: PackageInfo; onSchedule: () => void }) {
+function PackageRow({ item, onSchedule, onCloseRequest }: { item: PackageInfo; onSchedule: () => void; onCloseRequest: () => void }) {
   const next = item.nextAppointment;
   return (
     <div className="row">
@@ -189,7 +193,7 @@ function PackageRow({ item, onSchedule }: { item: PackageInfo; onSchedule: () =>
       </div>
       <div className="row-main">
         <div className="row-title">
-          {item.patient.name} · {item.procedure.name}
+          {item.patient.name} · {item.name}
         </div>
         <div className="row-sub">
           {next
@@ -205,6 +209,9 @@ function PackageRow({ item, onSchedule }: { item: PackageInfo; onSchedule: () =>
             Agendar sessão {item.nextSession}
           </Button>
         )}
+        <Button size="sm" variant="ghost" onClick={onCloseRequest}>
+          Encerrar
+        </Button>
       </div>
     </div>
   );

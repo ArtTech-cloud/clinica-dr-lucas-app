@@ -99,24 +99,43 @@ export interface PackageInfo {
   nextSession: number;
   /** Próximo agendamento do paciente, se houver. */
   nextAppointment?: Appointment;
+  /** Descrição do pacote (pode reunir procedimentos diferentes). */
+  name: string;
+  /** Valor recebido até agora, somando as sessões já feitas. */
+  paid: number;
 }
+
+/** Descrição do pacote: a informada ao abri-lo ou, sem ela, o procedimento da primeira sessão. */
+export const packageLabel = (root: Procedure) => root.packageName?.trim() || root.name;
 
 /** Pacotes com sessões ainda não realizadas, para avisar na agenda. */
 export function openPackages(data: StoreData): PackageInfo[] {
   const today = todayKey();
   const list: PackageInfo[] = [];
   for (const root of data.procedures) {
-    if (root.packageTotal <= 1 || root.packageId || root.historic) continue;
+    if (root.packageTotal <= 1 || root.packageId || root.historic || root.packageClosedAt) continue;
     const patient = data.patients.find((p) => p.id === root.patientId);
     if (!patient) continue;
-    const used = 1 + data.procedures.filter((p) => p.packageId === root.id).length;
+    const sessions = [root, ...data.procedures.filter((p) => p.packageId === root.id)];
+    const used = sessions.length;
+    const paid = sessions.reduce((sum, p) => sum + (p.payment.status === 'paid' ? p.payment.amount : p.payment.downPayment), 0);
     const remaining = root.packageTotal - used;
     if (remaining <= 0) continue;
     // Conta como sessão do pacote apenas o agendamento criado a partir deste aviso.
     const nextAppointment = data.appointments
       .filter((a) => a.patientId === root.patientId && a.status === 'scheduled' && a.date >= today && a.notes.startsWith('Sessão'))
       .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
-    list.push({ procedure: root, patient, total: root.packageTotal, used, remaining, nextSession: used + 1, nextAppointment });
+    list.push({
+      procedure: root,
+      patient,
+      total: root.packageTotal,
+      used,
+      remaining,
+      nextSession: used + 1,
+      nextAppointment,
+      name: packageLabel(root),
+      paid,
+    });
   }
   return list.sort((a, b) => a.patient.name.localeCompare(b.patient.name, 'pt-BR'));
 }

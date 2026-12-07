@@ -73,6 +73,8 @@ public/         manifesto da PWA, ícones e logotipo
 - A identidade visual usa as mesmas cores e a mesma fonte serifada do site institucional.
 - Os dados passam por um único provedor (`src/lib/store.tsx`). A troca para a nuvem substitui apenas esse arquivo.
 - As fotos enviadas são reduzidas para no máximo 1400 pixels e guardadas como JPEG.
+- O pacote é pago por sessão: cada sessão registra o próprio valor, a forma de pagamento e a situação. O pacote pode reunir procedimentos diferentes (descrição livre), pode ser encerrado antes do fim e não tem prazo. O retoque, registrado a partir de um retorno, não conta como sessão.
+- A regra das notificações fica em `src/lib/notifications.ts`: retorno avisado 5 dias antes (8h), resumo às 20h da véspera de cada dia com atendimento, aviso 2 horas antes de cada atendimento e aniversários no primeiro dia do mês e no dia (8h), com mensagem pronta para o WhatsApp. O Início mostra os próximos avisos; a entrega no celular (Web Push) depende do servidor na nuvem.
 - A ilustração do mapa de aplicação é da OpenStax (licença CC BY 4.0), recortada e editada para retirar as legendas. O crédito aparece abaixo do mapa no app.
 
 ## Pendências

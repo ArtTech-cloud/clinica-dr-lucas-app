@@ -3,7 +3,7 @@ import { Badge, Card, EmptyState, ListRow, PageHeader } from '../components/ui';
 import { Icon } from '../components/icons';
 import { TypeBadge } from '../components/domain';
 import { APPOINTMENT_LABELS } from '../lib/procedures';
-import { addDays, diffDays, fmtBRL, fmtDay, fmtFull, fmtSmart, greeting, todayKey, waLink } from '../lib/dates';
+import { addDays, diffDays, fmtBRL, fmtDay, fmtFull, fmtSmart, greeting, todayKey, toKey, waLink, WEEKDAYS_SHORT, weekdayIndex } from '../lib/dates';
 import {
   activeAppointments,
   appointmentsOn,
@@ -14,6 +14,8 @@ import {
   upcomingReturns,
 } from '../lib/selectors';
 import { useStore } from '../lib/store';
+import { birthdayDayMessage, birthdayMonthMessage, notificationsBetween, type ClinicNotification } from '../lib/notifications';
+import type { Patient } from '../lib/types';
 
 function dueLabel(due: string, ref: string): string {
   const n = diffDays(ref, due);
@@ -136,6 +138,7 @@ export default function HomeScreen() {
               <EmptyState icon="bell" title="Nenhum retorno nos próximos 5 dias" />
             )}
           </Card>
+          <NotificationsCard />
         </div>
 
         <div className="stack">
@@ -212,8 +215,10 @@ export default function HomeScreen() {
   );
 }
 
-function BirthdayRow({ item, group }: { item: { patient: { name: string; whatsapp: string }; date: string }; group: string }) {
+function BirthdayRow({ item, group }: { item: { patient: Patient; date: string }; group: string }) {
   const firstName = item.patient.name.split(' ')[0];
+  // No dia, a mensagem de aniversário; antes disso, a mensagem do mês.
+  const message = item.date === todayKey() ? birthdayDayMessage(item.patient) : birthdayMonthMessage(item.patient);
   return (
     <ListRow
       leading={<Icon name="gift" size={20} />}
@@ -223,7 +228,7 @@ function BirthdayRow({ item, group }: { item: { patient: { name: string; whatsap
         item.patient.whatsapp ? (
           <a
             className="icon-btn"
-            href={waLink(item.patient.whatsapp, `Olá, ${firstName}! Feliz aniversário!`)}
+            href={waLink(item.patient.whatsapp, message)}
             target="_blank"
             rel="noreferrer"
             aria-label={`Parabenizar ${firstName} pelo WhatsApp`}
@@ -234,5 +239,59 @@ function BirthdayRow({ item, group }: { item: { patient: { name: string; whatsap
         ) : undefined
       }
     />
+  );
+}
+
+const NOTIFICATION_ICONS: Record<ClinicNotification['kind'], 'calendar' | 'clock' | 'bell' | 'gift'> = {
+  return: 'calendar',
+  summary: 'bell',
+  prep: 'clock',
+  birthdayMonth: 'gift',
+  birthdayDay: 'gift',
+};
+
+/** "Hoje, 20:00", "Amanhã, 08:00" ou "qua, 9 dez, 12:00". */
+function fmtWhen(date: Date): string {
+  const key = toKey(date);
+  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  const today = todayKey();
+  if (key === today) return `Hoje, ${time}`;
+  if (key === addDays(today, 1)) return `Amanhã, ${time}`;
+  return `${WEEKDAYS_SHORT[weekdayIndex(key)]}, ${fmtDay(key)}, ${time}`;
+}
+
+/**
+ * Próximos avisos no celular, conforme a regra das notificações (lib/notifications.ts).
+ * Nesta demonstração a lista mostra o que será enviado; a entrega real depende do servidor na nuvem.
+ */
+function NotificationsCard() {
+  const { data } = useStore();
+  const now = new Date();
+  const until = new Date(now);
+  until.setDate(until.getDate() + 7);
+  const items = notificationsBetween(data, now, until).slice(0, 8);
+
+  return (
+    <Card>
+      <div className="card-head">
+        <h2 className="card-title">Próximos avisos no celular</h2>
+        <span className="small muted">7 dias</span>
+      </div>
+      {items.length > 0 ? (
+        <div className="list">
+          {items.map((item) => (
+            <ListRow
+              key={item.id}
+              to={item.patientId ? `/pacientes/${item.patientId}` : '/agenda'}
+              leading={<Icon name={NOTIFICATION_ICONS[item.kind]} size={20} />}
+              title={item.title}
+              subtitle={`${fmtWhen(item.at)} · ${item.body}`}
+            />
+          ))}
+        </div>
+      ) : (
+        <EmptyState icon="bell" title="Nenhum aviso nos próximos 7 dias" />
+      )}
+    </Card>
   );
 }

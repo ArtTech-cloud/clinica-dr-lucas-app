@@ -121,6 +121,15 @@ export interface Procedure {
   packageSession: number;
   /** Atendimento que abriu o pacote ao qual esta sessão pertence. */
   packageId?: string;
+  /**
+   * Descrição do pacote, só no atendimento que o abriu. Pode reunir procedimentos diferentes,
+   * como "2 botox + 2 preenchimento labial". Vazio = usa o nome do procedimento.
+   */
+  packageName?: string;
+  /** Valor combinado por sessão do pacote, sugerido ao registrar cada sessão. O pacote é pago por sessão. */
+  packageSessionPrice?: number;
+  /** Data em que o pacote foi encerrado antes do fim (por exemplo, desistência). Só no atendimento que o abriu. */
+  packageClosedAt?: string;
   returnDays: 15 | 20;
   returnAppointmentId?: string;
   /** Histórico lançado de ficha de papel, sem dados de pagamento. */

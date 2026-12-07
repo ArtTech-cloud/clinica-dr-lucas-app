@@ -22,6 +22,8 @@ export type Action =
   | { type: 'ADD_PROCEDURE'; procedure: Procedure; appointment?: Appointment }
   | { type: 'ADD_APPOINTMENT'; appointment: Appointment }
   | { type: 'SET_APPOINTMENT_STATUS'; id: string; status: AppointmentStatus }
+  /** Encerra um pacote antes do fim (por exemplo, desistência). As sessões já feitas continuam registradas. */
+  | { type: 'CLOSE_PACKAGE'; id: string; date: string }
   /** Vincula o procedimento registrado ao agendamento e marca o atendimento como realizado. */
   | { type: 'COMPLETE_APPOINTMENT'; id: string; procedureId: string }
   | { type: 'RESET' };
@@ -56,6 +58,11 @@ function reducer(state: StoreData, action: Action): StoreData {
       return { ...state, appointments: [...state.appointments, action.appointment] };
     case 'SET_APPOINTMENT_STATUS':
       return patchAppointment(state, action.id, { status: action.status });
+    case 'CLOSE_PACKAGE':
+      return {
+        ...state,
+        procedures: state.procedures.map((p) => (p.id === action.id ? { ...p, packageClosedAt: action.date } : p)),
+      };
     case 'COMPLETE_APPOINTMENT':
       return patchAppointment(state, action.id, { status: 'done', procedureId: action.procedureId });
     case 'RESET':

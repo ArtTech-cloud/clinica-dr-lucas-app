@@ -229,7 +229,7 @@ export function createDemoData(): StoreData {
       returnAppointmentId: 'a4',
       photos: pair('ph3', addDays(t, -10), 4),
     }),
-    // Pacote de três sessões: a próxima (2) já está agendada para amanhã.
+    // Pacote misto de três sessões, pago por sessão: a próxima (2) já está agendada para amanhã.
     proc({
       id: 'pr3',
       patientId: 'p3',
@@ -241,7 +241,9 @@ export function createDemoData(): StoreData {
       expiry: '2027-03-31',
       packageTotal: 3,
       packageSession: 1,
-      payment: paid(2100, 'credit'),
+      packageName: '2 sessões de preenchimento labial + 1 de botox',
+      packageSessionPrice: 700,
+      payment: paid(700, 'credit'),
       returnDays: 20,
       returnAppointmentId: 'a2',
       photos: pair('ph4', addDays(t, -20), 6),
@@ -295,7 +297,7 @@ export function createDemoData(): StoreData {
       returnDays: 15,
       historic: true,
     }),
-    // Pacote de quatro sessões, com a sessão 3 ainda sem data: aparece como aviso na agenda.
+    // Pacote de quatro sessões, pago por sessão, com a sessão 3 ainda sem data: aparece como aviso na agenda.
     proc({
       id: 'pr11',
       patientId: 'p1',
@@ -305,7 +307,8 @@ export function createDemoData(): StoreData {
       lot: 'ID7710',
       packageTotal: 4,
       packageSession: 1,
-      payment: paid(1200, 'pix'),
+      packageSessionPrice: 300,
+      payment: paid(300, 'pix'),
       returnDays: 15,
     }),
     proc({
@@ -318,7 +321,7 @@ export function createDemoData(): StoreData {
       packageId: 'pr11',
       packageTotal: 4,
       packageSession: 2,
-      payment: paid(0, 'pix'),
+      payment: paid(300, 'pix'),
       returnDays: 15,
     }),
   ];

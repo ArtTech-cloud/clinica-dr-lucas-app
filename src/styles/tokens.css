@@ -1,0 +1,53 @@
+:root {
+  color-scheme: light;
+
+  /* Marca: mesmos valores do site institucional */
+  --ivory: #f6f3ed;
+  --ivory-soft: #fbf9f4;
+  --white: #ffffff;
+  --ink: #17140f;
+  --ink-soft: #211d16;
+  --muted: #6e675c;
+  --line: #e6dfd2;
+  --line-soft: #efe9de;
+  --bronze: #a8875f;
+  --bronze-deep: #7d5f3c;
+  --bronze-light: #cdb491;
+  --bronze-soft: rgba(168, 135, 95, 0.14);
+
+  /* Estados */
+  --green: #0f7a40;
+  --green-soft: rgba(15, 122, 64, 0.12);
+  --red: #b3261e;
+  --red-soft: rgba(179, 38, 30, 0.1);
+  --amber: #8a5d00;
+  --amber-soft: rgba(154, 103, 0, 0.14);
+
+  /* Papéis */
+  --bg: var(--ivory);
+  --surface: var(--white);
+  --surface-2: var(--ivory-soft);
+  --text: var(--ink);
+  --text-2: var(--muted);
+  --on-accent: #ffffff;
+
+  /* Tipografia */
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+
+  /* Forma */
+  --radius-sm: 12px;
+  --radius: 16px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+  --shadow-sm: 0 6px 18px rgba(23, 20, 15, 0.06);
+  --shadow-md: 0 16px 40px rgba(23, 20, 15, 0.12);
+  --shadow-lg: 0 28px 70px rgba(23, 20, 15, 0.2);
+  --focus: 0 0 0 3px rgba(168, 135, 95, 0.38);
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  /* Estrutura */
+  --sidebar-w: 248px;
+  --rail-w: 76px;
+  --tabbar-h: 64px;
+}

@@ -1,0 +1,40 @@
+import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { AppShell } from './components/AppShell';
+import { ToastProvider } from './components/ui';
+import { useStore } from './lib/store';
+import AgendaScreen from './screens/AgendaScreen';
+import CompareScreen from './screens/CompareScreen';
+import HomeScreen from './screens/HomeScreen';
+import LoginScreen from './screens/LoginScreen';
+import PatientScreen from './screens/PatientScreen';
+import PatientsScreen from './screens/PatientsScreen';
+import ProcedureFormScreen from './screens/ProcedureFormScreen';
+
+/** Exige sessão iniciada; com "shell", envolve a tela no menu e na estrutura do app. */
+function Protected({ shell = false }: { shell?: boolean }) {
+  const { session } = useStore();
+  if (!session) return <Navigate to="/login" replace />;
+  return shell ? <AppShell /> : <Outlet />;
+}
+
+export default function App() {
+  return (
+    <ToastProvider>
+      <Routes>
+        <Route path="/login" element={<LoginScreen />} />
+
+        <Route element={<Protected />}>
+          <Route element={<Protected shell />}>
+            <Route path="/" element={<HomeScreen />} />
+            <Route path="/agenda" element={<AgendaScreen />} />
+            <Route path="/pacientes" element={<PatientsScreen />} />
+            <Route path="/pacientes/:id" element={<PatientScreen />} />
+            <Route path="/pacientes/:id/procedimento" element={<ProcedureFormScreen />} />
+          </Route>
+          <Route path="/pacientes/:id/comparar" element={<CompareScreen />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </ToastProvider>
+  );
+}

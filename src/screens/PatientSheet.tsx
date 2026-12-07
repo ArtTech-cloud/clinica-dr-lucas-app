@@ -2,13 +2,28 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Field, Sheet, useToast } from '../components/ui';
 import { useStore } from '../lib/store';
-import { uid } from '../lib/procedures';
-import type { ImageAuthorization, Patient } from '../lib/types';
+import { MARITAL_LABELS, uid } from '../lib/procedures';
+import type { ImageAuthorization, MaritalStatus, Patient } from '../lib/types';
 
-const EMPTY = { name: '', whatsapp: '', birthDate: '', imageAuthorization: 'study' as ImageAuthorization, paper: false };
+const EMPTY = {
+  name: '',
+  whatsapp: '',
+  phone: '',
+  birthDate: '',
+  maritalStatus: '' as MaritalStatus | '',
+  imageAuthorization: 'study' as ImageAuthorization,
+  paper: false,
+};
 
-/** Cadastro simplificado, usado também para lançar as fichas manuscritas (RF01). */
-export function PatientSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+interface PatientSheetProps {
+  open: boolean;
+  onClose: () => void;
+  /** Informado para editar um cadastro existente; sem ele, cria um paciente novo. */
+  patient?: Patient;
+}
+
+/** Cadastro com os dados básicos (RF01), usado também para lançar as fichas manuscritas. */
+export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
   const { dispatch } = useStore();
   const navigate = useNavigate();
   const toast = useToast();
@@ -16,46 +31,68 @@ export function PatientSheet({ open, onClose }: { open: boolean; onClose: () => 
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (open) {
-      setForm(EMPTY);
-      setError('');
-    }
-  }, [open]);
+    if (!open) return;
+    setForm(
+      patient
+        ? {
+            name: patient.name,
+            whatsapp: patient.whatsapp,
+            phone: patient.phone ?? '',
+            birthDate: patient.birthDate,
+            maritalStatus: patient.maritalStatus ?? '',
+            imageAuthorization: patient.imageAuthorization,
+            paper: patient.origin === 'paper',
+          }
+        : EMPTY,
+    );
+    setError('');
+  }, [open, patient]);
 
   function save() {
     if (!form.name.trim()) {
       setError('Informe o nome do paciente.');
       return;
     }
-    const patient: Patient = {
-      id: uid(),
+    const data = {
       name: form.name.trim(),
-      birthDate: form.birthDate,
       whatsapp: form.whatsapp.trim(),
+      phone: form.phone.trim(),
+      birthDate: form.birthDate,
+      maritalStatus: form.maritalStatus,
       imageAuthorization: form.imageAuthorization,
-      status: 'active',
-      origin: form.paper ? 'paper' : 'new',
-      photos: [],
-      createdAt: new Date().toISOString(),
     };
-    dispatch({ type: 'ADD_PATIENT', patient });
-    toast('Paciente cadastrado.');
+
+    if (patient) {
+      dispatch({ type: 'UPDATE_PATIENT', id: patient.id, patch: data });
+      toast('Cadastro atualizado.');
+    } else {
+      const created: Patient = {
+        id: uid(),
+        ...data,
+        status: 'active',
+        origin: form.paper ? 'paper' : 'new',
+        photos: [],
+        createdAt: new Date().toISOString(),
+      };
+      dispatch({ type: 'ADD_PATIENT', patient: created });
+      toast('Paciente cadastrado.');
+      navigate(`/pacientes/${created.id}`);
+    }
     onClose();
-    navigate(`/pacientes/${patient.id}`);
   }
 
   return (
     <Sheet
       open={open}
       onClose={onClose}
-      title="Novo paciente"
-      subtitle="Os demais dados podem ser completados depois, no prontuário"
+      title={patient ? 'Editar cadastro' : 'Novo paciente'}
+      subtitle={patient ? undefined : 'A anamnese e os procedimentos podem ser preenchidos depois, no prontuário'}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
             Voltar
           </Button>
-          <Button onClick={save}>Cadastrar</Button>
+          <Button onClick={save}>{patient ? 'Salvar alterações' : 'Cadastrar'}</Button>
         </>
       }
     >
@@ -81,6 +118,17 @@ export function PatientSheet({ open, onClose }: { open: boolean; onClose: () => 
               autoComplete="off"
             />
           </Field>
+          <Field label="Outro telefone para contato" hint="Opcional.">
+            <input
+              className="input"
+              type="tel"
+              inputMode="tel"
+              value={form.phone}
+              onChange={(event) => setForm({ ...form, phone: event.target.value })}
+              placeholder="(66) 0000-0000"
+              autoComplete="off"
+            />
+          </Field>
           <Field label="Data de nascimento">
             <input
               className="input"
@@ -88,6 +136,20 @@ export function PatientSheet({ open, onClose }: { open: boolean; onClose: () => 
               value={form.birthDate}
               onChange={(event) => setForm({ ...form, birthDate: event.target.value })}
             />
+          </Field>
+          <Field label="Estado civil">
+            <select
+              className="select"
+              value={form.maritalStatus}
+              onChange={(event) => setForm({ ...form, maritalStatus: event.target.value as MaritalStatus | '' })}
+            >
+              <option value="">Não informado</option>
+              {(Object.keys(MARITAL_LABELS) as MaritalStatus[]).map((status) => (
+                <option key={status} value={status}>
+                  {MARITAL_LABELS[status]}
+                </option>
+              ))}
+            </select>
           </Field>
         </div>
         <Field label="Autorização de uso de imagem" hint="Conforme o termo assinado pelo paciente.">
@@ -100,10 +162,12 @@ export function PatientSheet({ open, onClose }: { open: boolean; onClose: () => 
             <option value="public">Autoriza publicação</option>
           </select>
         </Field>
-        <label className="check">
-          <input type="checkbox" checked={form.paper} onChange={(event) => setForm({ ...form, paper: event.target.checked })} />
-          Lançado de ficha de papel (atendimento antigo)
-        </label>
+        {!patient && (
+          <label className="check">
+            <input type="checkbox" checked={form.paper} onChange={(event) => setForm({ ...form, paper: event.target.checked })} />
+            Lançado de ficha de papel (atendimento antigo)
+          </label>
+        )}
         {error && (
           <p className="form-error" role="alert">
             {error}

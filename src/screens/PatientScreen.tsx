@@ -3,12 +3,14 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Avatar, Badge, Button, Card, EmptyState, Field, Segmented, Sheet, Tabs, useToast } from '../components/ui';
 import { Icon } from '../components/icons';
 import { PaymentBadge } from '../components/domain';
+import { ApplicationMap } from '../components/ApplicationMap';
 import { PhotoSlot } from '../components/PhotoSlot';
 import { useStore } from '../lib/store';
 import { age, fmtBRL, fmtSmart, todayKey, waLink } from '../lib/dates';
-import { kindLabel, uid } from '../lib/procedures';
+import { MARITAL_LABELS, uid } from '../lib/procedures';
 import { patientById, proceduresFor, timeline, type TimelineEntry } from '../lib/selectors';
-import type { Anamnese, ImageAuthorization, PhotoKind } from '../lib/types';
+import type { Anamnese, ImageAuthorization, PhotoKind, Procedure } from '../lib/types';
+import { PatientSheet } from './PatientSheet';
 
 type TabId = 'timeline' | 'anamnese' | 'procedures';
 
@@ -18,10 +20,38 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'procedures', label: 'Procedimentos' },
 ];
 
-const EMPTY_ANAMNESE: Anamnese = { complaint: '', allergies: '', medications: '', history: '', notes: '' };
+const EMPTY_ANAMNESE: Anamnese = {
+  complaint: '',
+  allergies: '',
+  medications: '',
+  previousProcedures: '',
+  diet: '',
+  sleep: '',
+  water: '',
+  notes: '',
+};
 
 /** Indica se o registro da linha do tempo tem foto. */
 const hasPhoto = (entry: TimelineEntry) => (entry.kind === 'photo' ? true : entry.procedure.photos.length > 0);
+
+const decimal = (value: number) => String(value).replace('.', ',');
+
+/** Produto, lote, diluição, validade e quantidades em uma linha. */
+function procedureDetails(procedure: Procedure): string {
+  return [
+    procedure.product,
+    procedure.lot && `lote ${procedure.lot}`,
+    procedure.dilutionMl > 0 && `diluição em ${decimal(procedure.dilutionMl)} ml`,
+    procedure.dilutionDate && `diluído em ${fmtSmart(procedure.dilutionDate)}`,
+    procedure.expiry && `validade ${fmtSmart(procedure.expiry)}`,
+    procedure.units > 0 && `${procedure.units} UI`,
+    procedure.quantityMl > 0 && `${decimal(procedure.quantityMl)} ml`,
+    procedure.sessionInfo,
+    procedure.complaint,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
 
 /** Prontuário do paciente: linha do tempo com fotos, anamnese e procedimentos (RF02 e RF03). */
 export default function PatientScreen() {
@@ -30,6 +60,7 @@ export default function PatientScreen() {
   const { data, dispatch } = useStore();
   const [tab, setTab] = useState<TabId>('timeline');
   const [importOpen, setImportOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const patient = patientById(data, id);
 
   if (!patient) {
@@ -64,17 +95,22 @@ export default function PatientScreen() {
           <h1 className="patient-name display">{patient.name}</h1>
           <div className="patient-meta">
             {years !== null && <span>{years} anos</span>}
+            {patient.maritalStatus && <span>{MARITAL_LABELS[patient.maritalStatus]}</span>}
             {patient.whatsapp && (
               <a href={waLink(patient.whatsapp)} target="_blank" rel="noreferrer">
                 {patient.whatsapp}
               </a>
             )}
+            {patient.phone && <span>{patient.phone}</span>}
             {patient.origin === 'paper' && <Badge tone="neutral">Lançado de ficha de papel</Badge>}
             {patient.status === 'inactive' && <Badge tone="neutral">Inativo</Badge>}
             {pendingTotal > 0 && <Badge tone="amber">Saldo em aberto: {fmtBRL(pendingTotal)}</Badge>}
           </div>
         </div>
         <div className="patient-actions">
+          <Button variant="ghost" icon="clipboard" onClick={() => setEditOpen(true)}>
+            Editar cadastro
+          </Button>
           <Button variant="secondary" icon="upload" onClick={() => setImportOpen(true)}>
             Importar foto
           </Button>
@@ -108,7 +144,11 @@ export default function PatientScreen() {
               size="sm"
               variant="ghost"
               onClick={() =>
-                dispatch({ type: 'UPDATE_PATIENT', id: patient.id, patch: { status: patient.status === 'active' ? 'inactive' : 'active' } })
+                dispatch({
+                  type: 'UPDATE_PATIENT',
+                  id: patient.id,
+                  patch: { status: patient.status === 'active' ? 'inactive' : 'active' },
+                })
               }
             >
               {patient.status === 'active' ? 'Marcar como inativo' : 'Marcar como ativo'}
@@ -134,6 +174,7 @@ export default function PatientScreen() {
       {tab === 'procedures' && <ProceduresTab procedures={procedures} />}
 
       <ImportPhotoSheet open={importOpen} onClose={() => setImportOpen(false)} patientId={patient.id} />
+      <PatientSheet open={editOpen} onClose={() => setEditOpen(false)} patient={patient} />
     </>
   );
 }
@@ -156,16 +197,22 @@ function TimelineTab({ entries, patientId }: { entries: TimelineEntry[]; patient
   return (
     <div className="timeline">
       {entries.map((entry) => (
-        <TimelineItem key={entry.kind === 'procedure' ? `p-${entry.procedure.id}` : `f-${entry.photo.id}`} entry={entry} onCompare={() => navigate(`/pacientes/${patientId}/comparar`)} />
+        <TimelineItem
+          key={entry.kind === 'procedure' ? `p-${entry.procedure.id}` : `f-${entry.photo.id}`}
+          entry={entry}
+          onCompare={() => navigate(`/pacientes/${patientId}/comparar`)}
+        />
       ))}
     </div>
   );
 }
 
 function TimelineItem({ entry, onCompare }: { entry: TimelineEntry; onCompare: () => void }) {
+  const procedure = entry.kind === 'procedure' ? entry.procedure : undefined;
   const photos = entry.kind === 'procedure' ? entry.procedure.photos : [entry.photo];
   const [day, ...rest] = fmtSmart(entry.date).split(' ');
-  const procedure = entry.kind === 'procedure' ? entry.procedure : undefined;
+  const details = procedure ? procedureDetails(procedure) : '';
+  const pointsTotal = procedure ? procedure.points.reduce((sum, point) => sum + (point.units || 0), 0) : 0;
 
   return (
     <div className="tl-item">
@@ -175,13 +222,33 @@ function TimelineItem({ entry, onCompare }: { entry: TimelineEntry; onCompare: (
       </div>
       <div className="card tl-card">
         <div className="tl-head">
-          <span className="tl-title">{procedure ? kindLabel(procedure.kind, procedure.kindLabel) : 'Foto importada'}</span>
-          {procedure && (procedure.historic ? <Badge tone="neutral">Histórico</Badge> : <PaymentBadge method={procedure.payment.method} status={procedure.payment.status} />)}
+          <span className="tl-title">{procedure ? procedure.name : 'Foto importada'}</span>
+          {procedure &&
+            (procedure.historic ? (
+              <Badge tone="neutral">Histórico</Badge>
+            ) : procedure.payment.amount > 0 ? (
+              <PaymentBadge method={procedure.payment.method} status={procedure.payment.status} />
+            ) : (
+              <Badge tone="outline">Sem cobrança nesta sessão</Badge>
+            ))}
         </div>
-        {procedure && (
-          <p className="tl-sub">
-            {[procedure.product, procedure.quantityMl ? `${procedure.quantityMl} ml` : '', procedure.complaint].filter(Boolean).join(' · ')}
-          </p>
+        {details && <p className="tl-sub">{details}</p>}
+        {procedure && procedure.notes && <p className="tl-sub">Observação: {procedure.notes}</p>}
+        {procedure && procedure.points.length > 0 && (
+          <div className="map-read">
+            <ApplicationMap points={procedure.points} />
+            <div className="grow">
+              <div className="field-label">Pontos de aplicação</div>
+              <ol className="point-list-read">
+                {procedure.points.map((point, index) => (
+                  <li key={point.id}>
+                    Ponto {index + 1}: <strong>{point.units} UI</strong>
+                  </li>
+                ))}
+              </ol>
+              <p className="small muted">Total: {pointsTotal} UI</p>
+            </div>
+          </div>
         )}
         {photos.length > 0 && (
           <div className="photo-row">
@@ -219,32 +286,45 @@ function AnamneseTab({ patientId, anamnese }: { patientId: string; anamnese?: An
   }
 
   const set = (key: keyof Anamnese, value: string) => setForm((current) => ({ ...current, [key]: value }));
+  const bind = (key: keyof Anamnese) => ({
+    value: form[key],
+    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => set(key, event.target.value),
+  });
 
   return (
     <Card className="card-pad">
       <div className="form">
-        <div className="notice">
-          <Icon name="alert" size={18} />
-          <span>Campos provisórios. A lista final acompanha o formulário de avaliação impresso usado na clínica.</span>
-        </div>
         <Field label="Queixa principal">
-          <textarea className="textarea" value={form.complaint} onChange={(event) => set('complaint', event.target.value)} placeholder="O que motivou a procura" />
+          <textarea className="textarea" style={{ minHeight: 72 }} {...bind('complaint')} placeholder="O que motivou a procura" />
         </Field>
         <div className="form-grid">
-          <Field label="Alergias">
-            <textarea className="textarea" style={{ minHeight: 76 }} value={form.allergies} onChange={(event) => set('allergies', event.target.value)} placeholder="Nenhuma informada" />
+          <Field label="Uso de medicamentos">
+            <textarea className="textarea" style={{ minHeight: 84 }} {...bind('medications')} placeholder="Nenhum informado" />
           </Field>
-          <Field label="Medicamentos em uso">
-            <textarea className="textarea" style={{ minHeight: 76 }} value={form.medications} onChange={(event) => set('medications', event.target.value)} placeholder="Nenhum informado" />
+          <Field label="Histórico alérgico">
+            <textarea className="textarea" style={{ minHeight: 84 }} {...bind('allergies')} placeholder="Nenhuma alergia informada" />
           </Field>
         </div>
-        <Field label="Histórico e procedimentos anteriores">
-          <textarea className="textarea" value={form.history} onChange={(event) => set('history', event.target.value)} />
+        <Field label="Já fez algum procedimento estético? Se sim, qual?">
+          <textarea className="textarea" style={{ minHeight: 76 }} {...bind('previousProcedures')} placeholder="Nenhum" />
         </Field>
+        <div className="form-grid">
+          <Field label="Alimentação">
+            <textarea className="textarea" style={{ minHeight: 84 }} {...bind('diet')} placeholder="Como é a alimentação" />
+          </Field>
+          <div className="form">
+            <Field label="Horas de sono">
+              <input className="input" {...bind('sleep')} placeholder="Ex.: 7 horas por noite" autoComplete="off" />
+            </Field>
+            <Field label="Ingestão de água">
+              <input className="input" {...bind('water')} placeholder="Ex.: 1,5 litro por dia" autoComplete="off" />
+            </Field>
+          </div>
+        </div>
         <Field label="Observações">
-          <textarea className="textarea" value={form.notes} onChange={(event) => set('notes', event.target.value)} />
+          <textarea className="textarea" {...bind('notes')} />
         </Field>
-        <div className="hstack">
+        <div className="hstack wrap">
           <Button onClick={save}>Salvar anamnese</Button>
           {form.updatedAt && <span className="small muted">Última alteração em {fmtSmart(form.updatedAt.slice(0, 10))}</span>}
         </div>
@@ -255,7 +335,7 @@ function AnamneseTab({ patientId, anamnese }: { patientId: string; anamnese?: An
 
 /* ---------- Procedimentos ---------- */
 
-function ProceduresTab({ procedures }: { procedures: ReturnType<typeof proceduresFor> }) {
+function ProceduresTab({ procedures }: { procedures: Procedure[] }) {
   if (procedures.length === 0) {
     return (
       <Card>
@@ -274,20 +354,19 @@ function ProceduresTab({ procedures }: { procedures: ReturnType<typeof procedure
               </span>
             </div>
             <div className="row-main">
-              <div className="row-title">
-                {kindLabel(procedure.kind, procedure.kindLabel)}
-                {procedure.quantityMl > 0 && ` · ${procedure.quantityMl} ml`}
-              </div>
-              <div className="row-sub">{[procedure.product, procedure.complaint].filter(Boolean).join(' · ')}</div>
+              <div className="row-title">{procedure.name}</div>
+              <div className="row-sub">{procedureDetails(procedure)}</div>
             </div>
             <div className="row-trail">
               {procedure.historic ? (
                 <Badge tone="neutral">Histórico</Badge>
-              ) : (
+              ) : procedure.payment.amount > 0 ? (
                 <>
                   <span className="small">{fmtBRL(procedure.payment.amount)}</span>
                   <PaymentBadge method={procedure.payment.method} status={procedure.payment.status} />
                 </>
+              ) : (
+                <Badge tone="outline">Sem cobrança</Badge>
               )}
             </div>
           </div>
@@ -346,7 +425,7 @@ function ImportPhotoSheet({ open, onClose, patientId }: { open: boolean; onClose
       }
     >
       <div className="form">
-        <PhotoSlot label="Escolher foto" src={src} onChange={(value) => { setSrc(value); setError(''); }} onError={setError} />
+        <PhotoSlot label="Escolher foto" src={src} onChange={(value) => setSrc(value)} onError={setError} />
         <Field label="Data da foto" hint="No caso de uma montagem de antes e depois, use a data do registro final.">
           <input className="input" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
         </Field>

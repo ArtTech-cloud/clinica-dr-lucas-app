@@ -5,7 +5,6 @@ import { AuthorizationBadge, PaymentBadge } from '../components/domain';
 import { Icon } from '../components/icons';
 import { useStore } from '../lib/store';
 import { fmtSmart } from '../lib/dates';
-import { kindLabel } from '../lib/procedures';
 import { proceduresFor } from '../lib/selectors';
 import type { Patient } from '../lib/types';
 import { PatientSheet } from './PatientSheet';
@@ -29,7 +28,7 @@ function PatientRow({ patient }: { patient: Patient }) {
       <div className="row-main">
         <div className="row-title">{patient.name}</div>
         <div className="row-sub">
-          {[patient.whatsapp, last ? `${kindLabel(last.kind, last.kindLabel)} · ${fmtSmart(last.date)}` : 'Sem procedimento registrado']
+          {[patient.whatsapp, last ? `${last.name} · ${fmtSmart(last.date)}` : 'Sem procedimento registrado']
             .filter(Boolean)
             .join(' · ')}
         </div>

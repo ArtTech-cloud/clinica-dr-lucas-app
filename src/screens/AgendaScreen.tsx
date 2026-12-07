@@ -5,7 +5,7 @@ import { StatusBadge, TypeBadge } from '../components/domain';
 import { Icon } from '../components/icons';
 import { useStore } from '../lib/store';
 import { useMediaQuery } from '../lib/useMediaQuery';
-import { APPOINTMENT_LABELS, STATUS_LABELS, kindLabel, uid } from '../lib/procedures';
+import { APPOINTMENT_LABELS, STATUS_LABELS, uid } from '../lib/procedures';
 import { addDays, fmtBRL, fmtFull, fmtWeekRange, fromKey, startOfWeek, todayKey, waLink, weekDays, weekdayIndex, WEEKDAYS_SHORT } from '../lib/dates';
 import { appointmentById, appointmentsOn, patientById } from '../lib/selectors';
 import type { Appointment, AppointmentStatus, AppointmentType } from '../lib/types';
@@ -193,7 +193,7 @@ function AppointmentSheet({ id, onClose }: { id?: string; onClose: () => void })
           {procedure && (
             <div className="kv">
               <dt>Procedimento</dt>
-              <dd>{kindLabel(procedure.kind, procedure.kindLabel)}</dd>
+              <dd>{procedure.name}</dd>
             </div>
           )}
           {balance > 0 && (
@@ -209,6 +209,16 @@ function AppointmentSheet({ id, onClose }: { id?: string; onClose: () => void })
             </div>
           )}
         </dl>
+      )}
+      {patient && appointment && (
+        <Link
+          className="btn btn-secondary btn-full"
+          to={`/pacientes/${patient.id}/procedimento?agendamento=${appointment.id}`}
+          onClick={onClose}
+        >
+          <Icon name="plus" size={18} />
+          Registrar procedimento deste atendimento
+        </Link>
       )}
       {patient && (
         <div className="hstack wrap">

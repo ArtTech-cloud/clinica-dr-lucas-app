@@ -1619,3 +1619,141 @@ input[type='time'].input {
   font-size: 12.5px;
   line-height: 1.5;
 }
+
+/* ---------- Mapa de aplicação ---------- */
+.map-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 230px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.app-map {
+  display: block;
+  width: 100%;
+  max-width: 230px;
+  aspect-ratio: 200 / 260;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.app-map.editable {
+  cursor: crosshair;
+}
+
+.map-face path {
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-opacity: 0.55;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.map-face .fill-hair {
+  fill: var(--bronze-soft);
+  stroke: none;
+}
+
+.map-face .fill-lips {
+  fill: rgba(168, 135, 95, 0.18);
+}
+
+.map-face .iris {
+  fill: var(--ink-soft);
+  fill-opacity: 0.75;
+  stroke: none;
+}
+
+.map-point circle {
+  fill: var(--bronze-deep);
+  stroke: var(--white);
+  stroke-width: 1.5;
+}
+
+.map-point text {
+  fill: var(--white);
+  font: 700 8.5px/1 var(--font-ui);
+}
+
+.point-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.point-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.point-row .input {
+  min-height: 40px;
+  padding: 7px 12px;
+}
+
+.point-num {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--bronze-deep);
+  color: var(--white);
+  font: 700 12px/1 var(--font-ui);
+}
+
+.map-hint {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.map-read {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin-top: 12px;
+}
+
+.map-read .app-map {
+  max-width: 132px;
+}
+
+.point-list-read {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.point-list-read strong {
+  color: var(--text);
+}
+
+@media (max-width: 699px) {
+  .map-wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-map {
+    margin: 0 auto;
+  }
+
+  .map-read {
+    grid-template-columns: 112px minmax(0, 1fr);
+  }
+
+  .map-read .app-map {
+    max-width: 112px;
+  }
+}

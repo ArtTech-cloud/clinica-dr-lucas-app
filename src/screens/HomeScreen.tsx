@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { Badge, Card, EmptyState, ListRow, PageHeader } from '../components/ui';
 import { Icon } from '../components/icons';
 import { TypeBadge } from '../components/domain';
-import { APPOINTMENT_LABELS, kindLabel } from '../lib/procedures';
+import { APPOINTMENT_LABELS } from '../lib/procedures';
 import { addDays, diffDays, fmtBRL, fmtDay, fmtFull, fmtSmart, greeting, todayKey, waLink } from '../lib/dates';
 import {
   activeAppointments,
@@ -119,7 +119,7 @@ export default function HomeScreen() {
                       </span>
                     }
                     title={item.patient.name}
-                    subtitle={item.procedure ? `Retorno · ${kindLabel(item.procedure.kind, item.procedure.kindLabel)}` : 'Retorno'}
+                    subtitle={item.procedure ? `Retorno · ${item.procedure.name}` : 'Retorno'}
                     trailing={
                       item.balance ? (
                         <Badge tone="amber">Saldo {fmtBRL(item.balance)}</Badge>

@@ -9,7 +9,7 @@ import {
   type Dispatch,
   type ReactNode,
 } from 'react';
-import type { Appointment, AppointmentStatus, Patient, Photo, Procedure, StoreData } from './types';
+import type { Anamnese, Appointment, AppointmentStatus, Patient, Photo, Procedure, StoreData } from './types';
 import { createDemoData } from './demo-data';
 
 const DATA_KEY = 'clinica-dr-lucas:data:v1';
@@ -22,11 +22,18 @@ export type Action =
   | { type: 'ADD_PROCEDURE'; procedure: Procedure; appointment?: Appointment }
   | { type: 'ADD_APPOINTMENT'; appointment: Appointment }
   | { type: 'SET_APPOINTMENT_STATUS'; id: string; status: AppointmentStatus }
+  /** Vincula o procedimento registrado ao agendamento e marca o atendimento como realizado. */
+  | { type: 'COMPLETE_APPOINTMENT'; id: string; procedureId: string }
   | { type: 'RESET' };
 
 export interface Session {
   email: string;
 }
+
+const patchAppointment = (state: StoreData, id: string, patch: Partial<Appointment>): StoreData => ({
+  ...state,
+  appointments: state.appointments.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+});
 
 function reducer(state: StoreData, action: Action): StoreData {
   switch (action.type) {
@@ -48,15 +55,73 @@ function reducer(state: StoreData, action: Action): StoreData {
     case 'ADD_APPOINTMENT':
       return { ...state, appointments: [...state.appointments, action.appointment] };
     case 'SET_APPOINTMENT_STATUS':
-      return {
-        ...state,
-        appointments: state.appointments.map((a) => (a.id === action.id ? { ...a, status: action.status } : a)),
-      };
+      return patchAppointment(state, action.id, { status: action.status });
+    case 'COMPLETE_APPOINTMENT':
+      return patchAppointment(state, action.id, { status: 'done', procedureId: action.procedureId });
     case 'RESET':
       return createDemoData();
     default:
       return state;
   }
+}
+
+const PROCEDURE_DEFAULTS = {
+  complaint: '',
+  product: '',
+  lot: '',
+  dilutionMl: 0,
+  dilutionDate: '',
+  expiry: '',
+  units: 0,
+  quantityMl: 0,
+  points: [],
+  notes: '',
+  photos: [],
+  sessionInfo: '',
+};
+
+const ANAMNESE_DEFAULTS: Anamnese = {
+  complaint: '',
+  allergies: '',
+  medications: '',
+  previousProcedures: '',
+  diet: '',
+  sleep: '',
+  water: '',
+  notes: '',
+};
+
+/** Nomes dos procedimentos nas versões anteriores, em que o tipo era fixo. */
+const OLD_KIND_LABELS: Record<string, string> = {
+  botox: 'Botox',
+  lip: 'Preenchimento labial',
+  harmonization: 'Harmonização facial',
+};
+
+/**
+ * Completa registros gravados por versões anteriores do aplicativo,
+ * para que nada digitado no aparelho se perca quando os campos mudam.
+ */
+function migrate(data: StoreData): StoreData {
+  return {
+    patients: data.patients.map((patient) => {
+      const anamnese = patient.anamnese as (Partial<Anamnese> & { history?: string }) | undefined;
+      return {
+        ...patient,
+        phone: patient.phone ?? '',
+        maritalStatus: patient.maritalStatus ?? '',
+        anamnese: anamnese
+          ? { ...ANAMNESE_DEFAULTS, ...anamnese, previousProcedures: anamnese.previousProcedures ?? anamnese.history ?? '' }
+          : anamnese,
+      };
+    }),
+    procedures: data.procedures.map((procedure) => {
+      const old = procedure as unknown as { kind?: string; kindLabel?: string; name?: string };
+      const name = old.name ?? (old.kind ? (OLD_KIND_LABELS[old.kind] ?? old.kindLabel ?? '') : '');
+      return { ...PROCEDURE_DEFAULTS, ...procedure, name };
+    }),
+    appointments: data.appointments,
+  };
 }
 
 function isStoreData(value: unknown): value is StoreData {
@@ -70,7 +135,7 @@ function loadData(): StoreData {
     const raw = localStorage.getItem(DATA_KEY);
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
-      if (isStoreData(parsed)) return parsed;
+      if (isStoreData(parsed)) return migrate(parsed);
     }
   } catch {
     // Armazenamento indisponível: usa os dados de demonstração.

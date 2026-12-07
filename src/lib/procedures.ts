@@ -1,17 +1,23 @@
-import type { AppointmentStatus, AppointmentType, PaymentMethod, ProcedureKind } from './types';
+import type { AppointmentStatus, AppointmentType, MaritalStatus, PaymentMethod } from './types';
 
-interface ProcedureInfo {
-  label: string;
-  promo: number;
-  regular: [number, number];
-  unit: string;
-}
+/**
+ * Sugestões de procedimento: ao tocar, o nome entra no campo "Procedimento realizado".
+ * A lista é só um atalho; qualquer outro procedimento pode ser digitado.
+ */
+export const PROCEDURE_SUGGESTIONS = [
+  'Botox',
+  'Preenchimento labial',
+  'Harmonização facial',
+  'Intradermoterapia capilar',
+  'Injeção de emagrecimento',
+];
 
-/** Catálogo com preços promocional e regular (Documento de Requisitos, seção 2.1). */
-export const PROCEDURE_INFO: Record<Exclude<ProcedureKind, 'other'>, ProcedureInfo> = {
-  botox: { label: 'Toxina botulínica', promo: 800, regular: [960, 1100], unit: 'aplicação' },
-  lip: { label: 'Preenchimento labial', promo: 800, regular: [960, 1100], unit: 'ml' },
-  harmonization: { label: 'Harmonização facial', promo: 800, regular: [960, 1100], unit: 'ml' },
+export const MARITAL_LABELS: Record<MaritalStatus, string> = {
+  single: 'Solteiro(a)',
+  married: 'Casado(a)',
+  stable_union: 'União estável',
+  divorced: 'Divorciado(a)',
+  widowed: 'Viúvo(a)',
 };
 
 export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
@@ -34,9 +40,21 @@ export const STATUS_LABELS: Record<AppointmentStatus, string> = {
   no_show: 'Não compareceu',
 };
 
-export function kindLabel(kind: ProcedureKind, custom: string): string {
-  if (kind === 'other') return custom.trim() || 'Outro procedimento';
-  return PROCEDURE_INFO[kind].label;
+export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+/** Acrescenta ou remove um nome na descrição do procedimento, como em "Botox + Preenchimento labial". */
+export function toggleProcedureName(text: string, name: string): string {
+  const parts = text
+    .split('+')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const present = parts.some((part) => part.toLowerCase() === name.toLowerCase());
+  const next = present ? parts.filter((part) => part.toLowerCase() !== name.toLowerCase()) : [...parts, name];
+  return next.join(' + ');
 }
 
-export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+export const hasProcedureName = (text: string, name: string) =>
+  text
+    .split('+')
+    .map((part) => part.trim().toLowerCase())
+    .includes(name.toLowerCase());

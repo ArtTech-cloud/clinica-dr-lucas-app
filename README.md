@@ -47,7 +47,7 @@ pnpm build
 | `/agenda` | Agenda da semana, com novo agendamento e situação de cada atendimento |
 | `/pacientes` | Lista com busca e cadastro simplificado |
 | `/pacientes/:id` | Prontuário: linha do tempo com fotos, anamnese e procedimentos |
-| `/pacientes/:id/procedimento` | Registro do procedimento, com fotos, pagamento e retorno |
+| `/pacientes/:id/procedimento` | Registro do atendimento: procedimento em texto livre, produto e lote, mapa de aplicação, fotos, pagamento e retorno |
 | `/pacientes/:id/comparar` | Comparação de antes e depois, para mostrar ao paciente |
 
 As rotas usam `#` no endereço (por exemplo, `http://localhost:5173/#/agenda`).

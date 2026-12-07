@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Badge, Button, Card, EmptyState, Field, IconButton, ListRow, PageHeader, Sheet, useToast } from '../components/ui';
+import { Badge, Button, Card, EmptyState, Field, IconButton, ListRow, PageHeader, Segmented, Sheet, useToast } from '../components/ui';
+import { holidayOn, holidaysOf } from '../lib/holidays';
 import { StatusBadge, TypeBadge } from '../components/domain';
 import { Icon } from '../components/icons';
 import { ClosePackageSheet } from '../components/ClosePackageSheet';
@@ -11,6 +12,7 @@ import { APPOINTMENT_LABELS, STATUS_LABELS, uid } from '../lib/procedures';
 import {
   addDays,
   fmtBRL,
+  fmtDay,
   fmtFull,
   fmtSmart,
   fmtWeekRange,
@@ -21,6 +23,9 @@ import {
   weekDays,
   weekdayIndex,
   WEEKDAYS_SHORT,
+  MONTHS_LONG,
+  MONTHS_SHORT,
+  toKey,
 } from '../lib/dates';
 import { appointmentById, appointmentsOn, openPackages, patientById, type PackageInfo } from '../lib/selectors';
 import type { Appointment, AppointmentStatus, AppointmentType } from '../lib/types';
@@ -30,6 +35,31 @@ interface AppointmentPreset {
   type: AppointmentType;
   notes: string;
 }
+
+type View = 'week' | 'month' | 'year';
+
+/** Período navegável da agenda: de janeiro de 2026 até dezembro de 2027. Para ampliar, basta mudar estas datas. */
+const RANGE_FIRST = '2026-01-01';
+const RANGE_LAST = '2027-12-31';
+
+const VIEW_OPTIONS: { value: View; label: string }[] = [
+  { value: 'week', label: 'Semana' },
+  { value: 'month', label: 'Mês' },
+  { value: 'year', label: 'Ano' },
+];
+
+/** Dias do mês em grade de semanas (segunda a domingo), com os dias de fora em branco. */
+function monthCells(year: number, month: number): (string | null)[] {
+  const first = toKey(new Date(year, month, 1));
+  const total = new Date(year, month + 1, 0).getDate();
+  const cells: (string | null)[] = Array.from({ length: weekdayIndex(first) }, () => null);
+  for (let d = 1; d <= total; d += 1) cells.push(toKey(new Date(year, month, d)));
+  while (cells.length % 7 !== 0) cells.push(null);
+  return cells;
+}
+
+const chunkWeeks = (cells: (string | null)[]) =>
+  Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
 
 type SheetState = null | { kind: 'view'; id: string } | { kind: 'new'; preset?: AppointmentPreset };
 
@@ -47,17 +77,83 @@ export default function AgendaScreen() {
     params.get('novo') === '1' ? { kind: 'new', preset: params.get('paciente') ? { patientId: params.get('paciente')!, type: 'procedure', notes: params.get('obs') ?? '' } : undefined } : null,
   );
   const [closing, setClosing] = useState<PackageInfo | null>(null);
+  const [view, setView] = useState<View>('week');
+  // Mês exibido nas visões Mês e Ano (dia 1 do mês).
+  const [monthKey, setMonthKey] = useState(() => todayKey().slice(0, 8) + '01');
   const isPhone = useMediaQuery('(max-width: 699px)');
   const today = todayKey();
   const days = weekDays(weekStart);
   const packages = openPackages(data);
   const nameOf = (id: string) => data.patients.find((p) => p.id === id)?.name ?? 'Paciente';
 
+  const clampKey = (key: string) => (key < RANGE_FIRST ? RANGE_FIRST : key > RANGE_LAST ? RANGE_LAST : key);
+
   function shiftWeek(delta: number) {
     const next = addDays(weekStart, 7 * delta);
+    if (addDays(next, 6) < RANGE_FIRST || next > RANGE_LAST) return;
     setWeekStart(next);
-    setDay(next);
+    setDay(clampKey(next));
   }
+
+  function shiftMonth(delta: number) {
+    const d = fromKey(monthKey);
+    const next = toKey(new Date(d.getFullYear(), d.getMonth() + delta, 1));
+    if (next < RANGE_FIRST.slice(0, 8) + '01' || next > RANGE_LAST) return;
+    setMonthKey(next);
+  }
+
+  function shiftYear(delta: number) {
+    const year = fromKey(monthKey).getFullYear() + delta;
+    if (year < Number(RANGE_FIRST.slice(0, 4)) || year > Number(RANGE_LAST.slice(0, 4))) return;
+    setMonthKey(`${year}-${monthKey.slice(5, 7)}-01`);
+  }
+
+  /** Toque num dia do mês ou do ano: abre a semana desse dia (no celular, a lista do dia). */
+  function openDay(key: string) {
+    setWeekStart(startOfWeek(key));
+    setDay(key);
+    setView('week');
+  }
+
+  function openMonth(key: string) {
+    setMonthKey(key.slice(0, 8) + '01');
+    setView('month');
+  }
+
+  function changeView(next: View) {
+    // Ao trocar de visão, parte do dia ou do mês que estava na tela.
+    if (next !== 'week') setMonthKey(day.slice(0, 8) + '01');
+    else if (view !== 'week') {
+      const key = monthKey.slice(0, 7) === today.slice(0, 7) ? today : monthKey;
+      setWeekStart(startOfWeek(key));
+      setDay(key);
+    }
+    setView(next);
+  }
+
+  const counts = new Map<string, number>();
+  for (const appointment of data.appointments) {
+    if (appointment.status === 'cancelled') continue;
+    counts.set(appointment.date, (counts.get(appointment.date) ?? 0) + 1);
+  }
+  /** Atendimentos do mês, sem os cancelados. */
+  const monthTotal = (year: number, month: number) => {
+    const prefix = toKey(new Date(year, month, 1)).slice(0, 7);
+    let total = 0;
+    counts.forEach((n, key) => {
+      if (key.startsWith(prefix)) total += n;
+    });
+    return total;
+  };
+  const shownMonth = fromKey(monthKey);
+  const shownYear = shownMonth.getFullYear();
+  const canPrev =
+    view === 'week' ? addDays(weekStart, -1) >= RANGE_FIRST : view === 'month' ? monthKey > RANGE_FIRST : shownYear > Number(RANGE_FIRST.slice(0, 4));
+  const canNext =
+    view === 'week' ? addDays(weekStart, 7) <= RANGE_LAST : view === 'month' ? monthKey < RANGE_LAST.slice(0, 8) + '01' : shownYear < Number(RANGE_LAST.slice(0, 4));
+  const shift = (delta: number) => (view === 'week' ? shiftWeek(delta) : view === 'month' ? shiftMonth(delta) : shiftYear(delta));
+  const periodLabel =
+    view === 'week' ? fmtWeekRange(weekStart) : view === 'month' ? `${MONTHS_LONG[shownMonth.getMonth()]} de ${shownYear}` : String(shownYear);
 
   // Atalho "Novo" usado com a agenda já aberta.
   useEffect(() => {
@@ -72,6 +168,7 @@ export default function AgendaScreen() {
   function goToday() {
     setWeekStart(startOfWeek(today));
     setDay(today);
+    setMonthKey(today.slice(0, 8) + '01');
   }
 
   const packagesCard = packages.length > 0 && (
@@ -102,7 +199,7 @@ export default function AgendaScreen() {
     <>
       <PageHeader
         title="Agenda"
-        subtitle={isPhone ? fmtFull(day) : `Semana de ${fmtWeekRange(weekStart)}`}
+        subtitle={view !== 'week' ? 'Toque num dia para ver os horários' : isPhone ? fmtFull(day) : `Semana de ${fmtWeekRange(weekStart)}`}
         actions={
           <Button icon="plus" onClick={() => setOpen({ kind: 'new' })}>
             Novo agendamento
@@ -112,9 +209,18 @@ export default function AgendaScreen() {
 
       {!isPhone && packagesCard}
 
+      <div className="agenda-views">
+        <Segmented<View> ariaLabel="Visão da agenda" options={VIEW_OPTIONS} value={view} onChange={changeView} />
+      </div>
+
       <div className="toolbar">
-        <IconButton label="Semana anterior" icon="chevronLeft" onClick={() => shiftWeek(-1)} />
-        {isPhone ? (
+        <IconButton
+          label={view === 'week' ? 'Semana anterior' : view === 'month' ? 'Mês anterior' : 'Ano anterior'}
+          icon="chevronLeft"
+          onClick={() => shift(-1)}
+          disabled={!canPrev}
+        />
+        {isPhone && view === 'week' ? (
           <div className="chips grow">
             {!days.includes(today) && (
               <button type="button" className="chip" onClick={goToday}>
@@ -125,7 +231,7 @@ export default function AgendaScreen() {
               <button
                 key={key}
                 type="button"
-                className={`chip ${key === day ? 'active' : ''}`}
+                className={`chip ${key === day ? 'active' : ''} ${holidayOn(key) ? 'chip-holiday' : ''}`}
                 onClick={() => setDay(key)}
               >
                 {WEEKDAYS_SHORT[weekdayIndex(key)]} {fromKey(key).getDate()}
@@ -134,22 +240,141 @@ export default function AgendaScreen() {
           </div>
         ) : (
           <>
-            <strong>{fmtWeekRange(weekStart)}</strong>
+            <strong className={isPhone ? 'grow' : ''}>{periodLabel}</strong>
             <Button size="sm" variant="secondary" onClick={goToday}>
               Hoje
             </Button>
           </>
         )}
-        <IconButton label="Próxima semana" icon="chevronRight" onClick={() => shiftWeek(1)} />
+        <IconButton
+          label={view === 'week' ? 'Próxima semana' : view === 'month' ? 'Próximo mês' : 'Próximo ano'}
+          icon="chevronRight"
+          onClick={() => shift(1)}
+          disabled={!canNext}
+        />
       </div>
 
-      {!isPhone && (
+      {view === 'month' && (
+        <div className="month-grid" role="grid" aria-label={periodLabel}>
+          {WEEKDAYS_SHORT.map((dow) => (
+            <div key={dow} className="month-dow">
+              {dow}
+            </div>
+          ))}
+          <div className="month-dow">Semana</div>
+          {chunkWeeks(monthCells(shownYear, shownMonth.getMonth())).map((week, row) => {
+            const firstDay = week.find(Boolean)!;
+            const weekTotal = week.reduce((sum, key) => sum + (key ? (counts.get(key) ?? 0) : 0), 0);
+            return [
+              ...week.map((key, index) => {
+                if (!key) return <div key={`b${row}-${index}`} className="month-cell blank" />;
+                const holiday = holidayOn(key);
+                const list = appointmentsOn(data, key).filter((a) => a.status !== 'cancelled');
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`month-cell ${key === today ? 'is-today' : ''} ${holiday ? `holiday holiday-${holiday.kind}` : ''} ${weekdayIndex(key) === 6 ? 'sunday' : ''}`}
+                    onClick={() => openDay(key)}
+                    aria-label={`${fmtFull(key)}${holiday ? `, ${holiday.name}` : ''}, ${list.length} atendimentos`}
+                  >
+                    <span className="month-num">{fromKey(key).getDate()}</span>
+                    {holiday && <span className="month-holiday">{holiday.name}</span>}
+                    {isPhone
+                      ? list.length > 0 && <span className="month-count">{list.length}</span>
+                      : list.slice(0, 3).map((a) => (
+                          <span key={a.id} className={`month-appt type-${a.type}`}>
+                            {a.time} {nameOf(a.patientId).split(' ')[0]}
+                          </span>
+                        ))}
+                    {!isPhone && list.length > 3 && <span className="month-more">+{list.length - 3}</span>}
+                  </button>
+                );
+              }),
+              <button
+                key={`w${row}`}
+                type="button"
+                className={`week-total ${weekTotal === 0 ? 'free' : ''}`}
+                onClick={() => openDay(firstDay)}
+                aria-label={`Semana de ${fmtDay(startOfWeek(firstDay))}: ${weekTotal} atendimentos`}
+              >
+                <strong>{weekTotal}</strong>
+                <span>{isPhone ? 'atend.' : weekTotal === 1 ? 'atendimento' : 'atendimentos'}</span>
+              </button>,
+            ];
+          })}
+        </div>
+      )}
+
+      {view === 'month' && (
+        <p className="small muted month-summary">
+          Total do mês: <strong>{monthTotal(shownYear, shownMonth.getMonth())}</strong> atendimentos. Toque num dia ou numa semana para ver os horários.
+        </p>
+      )}
+
+      {view === 'year' && (
+        <div className="year-grid">
+          {MONTHS_LONG.map((name, month) => {
+            const first = toKey(new Date(shownYear, month, 1));
+            const cells = monthCells(shownYear, month).filter((key): key is string => !!key);
+            // Dias de atendimento: segunda a sábado, fora feriados nacionais.
+            const workDays = cells.filter((key) => weekdayIndex(key) < 6 && holidayOn(key)?.kind !== 'national');
+            const busyDays = workDays.filter((key) => (counts.get(key) ?? 0) > 0).length;
+            const total = monthTotal(shownYear, month);
+            const freeDays = workDays.length - busyDays;
+            const isPast = first.slice(0, 7) < today.slice(0, 7);
+            const isCurrent = first.slice(0, 7) === today.slice(0, 7);
+            return (
+              <button
+                key={name}
+                type="button"
+                className={`month-card ${isCurrent ? 'is-today' : ''} ${isPast ? 'past' : ''}`}
+                onClick={() => openMonth(first)}
+              >
+                <span className="month-card-name">{name}</span>
+                <span className="month-card-total">
+                  <strong>{total}</strong> {total === 1 ? 'atendimento' : 'atendimentos'}
+                </span>
+                <span className="month-card-bar" aria-hidden="true">
+                  <i style={{ width: `${workDays.length ? Math.round((busyDays / workDays.length) * 100) : 0}%` }} />
+                </span>
+                <span className="month-card-free">
+                  {isPast ? `${busyDays} dias com atendimento` : `${freeDays} de ${workDays.length} dias livres`}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {view === 'year' && (
+        <p className="small muted month-summary">
+          Total de {shownYear}: <strong>{Array.from({ length: 12 }, (_, m) => monthTotal(shownYear, m)).reduce((a, b) => a + b, 0)}</strong>{' '}
+          atendimentos. Dias livres contam de segunda a sábado, sem os feriados nacionais.
+        </p>
+      )}
+
+      {view === 'month' && (
+        <div className="agenda-legend small muted">
+          <span>
+            <i className="lg-holiday" /> feriado ou ponto facultativo
+          </span>
+          <span>
+            <i className="lg-today" /> hoje
+          </span>
+        </div>
+      )}
+
+      {view === 'year' && <HolidayList year={shownYear} />}
+
+      {view === 'week' && !isPhone && (
         <div className="week-grid">
           {days.map((key) => (
             <div key={key} className={`day-col ${key === today ? 'today' : ''}`}>
               <div className="day-head">
                 <div className="day-dow">{WEEKDAYS_SHORT[weekdayIndex(key)]}</div>
                 <div className="day-num">{fromKey(key).getDate()}</div>
+                {holidayOn(key) && <div className="day-holiday">{holidayOn(key)!.name}</div>}
               </div>
               <div className="day-list">
                 {appointmentsOn(data, key).map((appointment) => (
@@ -174,8 +399,17 @@ export default function AgendaScreen() {
         </div>
       )}
 
-      {isPhone && (
+      {view === 'week' && isPhone && (
         <Card>
+          {holidayOn(day) && (
+            <div className="notice notice-amber" style={{ marginBottom: 8 }}>
+              <Icon name="calendar" size={18} />
+              <span>
+                {holidayOn(day)!.name}
+                {holidayOn(day)!.kind === 'optional' ? ' (ponto facultativo)' : ' (feriado nacional)'}
+              </span>
+            </div>
+          )}
           {appointmentsOn(data, day).length > 0 ? (
             <div className="list">
               {appointmentsOn(data, day).map((appointment) => (
@@ -199,12 +433,41 @@ export default function AgendaScreen() {
         </Card>
       )}
 
-      {isPhone && packagesCard && <div style={{ marginTop: 16 }}>{packagesCard}</div>}
+      {isPhone && view === 'week' && packagesCard && <div style={{ marginTop: 16 }}>{packagesCard}</div>}
 
       <AppointmentSheet id={open?.kind === 'view' ? open.id : undefined} onClose={closeSheet} />
       <ClosePackageSheet item={closing} onClose={() => setClosing(null)} />
       <NewAppointmentSheet open={open?.kind === 'new'} preset={open?.kind === 'new' ? open.preset : undefined} defaultDate={day} onClose={closeSheet} />
     </>
+  );
+}
+
+/** Lista dos feriados do ano exibido na visão Ano. */
+function HolidayList({ year }: { year: number }) {
+  const list = holidaysOf(year);
+  return (
+    <Card className="holiday-list">
+      <div className="card-head">
+        <h2 className="card-title">Feriados de {year}</h2>
+        <span className="small muted">Nacionais e pontos facultativos</span>
+      </div>
+      <div className="list">
+        {list.map((h) => (
+          <div className="row" key={h.date + h.name}>
+            <div className="row-lead time-lead">
+              <strong>{fromKey(h.date).getDate()}</strong>
+              <span>{MONTHS_SHORT[fromKey(h.date).getMonth()]}</span>
+            </div>
+            <div className="row-main">
+              <div className="row-title">{h.name}</div>
+              <div className="row-sub">
+                {WEEKDAYS_SHORT[weekdayIndex(h.date)]} · {h.kind === 'optional' ? 'ponto facultativo' : 'feriado nacional'}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </Card>
   );
 }
 
@@ -460,7 +723,7 @@ function NewAppointmentSheet({
         </Field>
         <div className="form-grid">
           <Field label="Data">
-            <input className="input" type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} />
+            <input className="input" type="date" max={RANGE_LAST} value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} />
           </Field>
           <Field label="Horário">
             <input className="input" type="time" value={form.time} onChange={(event) => setForm({ ...form, time: event.target.value })} />

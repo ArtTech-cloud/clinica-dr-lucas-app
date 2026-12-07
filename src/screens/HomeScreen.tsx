@@ -341,7 +341,7 @@ function TodayCard() {
   if (!next) {
     const patient = upcoming && patientOf(upcoming.patientId);
     return (
-      <Card className="today today-empty">
+      <Card className="today-card today-empty">
         <div className="today-kicker">Hoje</div>
         <div className="today-name">Nenhum atendimento marcado</div>
         {upcoming && patient && (
@@ -368,7 +368,7 @@ function TodayCard() {
 
   return (
     <section className="today-wrap">
-      <div className="today">
+      <div className="today-card">
         <div className="today-kicker">Próximo · {untilLabel(next.time, now)}</div>
         <div className="today-time">{next.time}</div>
         <div className="today-name">{patient?.name ?? 'Paciente'}</div>

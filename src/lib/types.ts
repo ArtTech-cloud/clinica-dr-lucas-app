@@ -109,7 +109,7 @@ export interface ApplicationPoint {
   units: number;
 }
 
-export type PaymentMethod = 'credit' | 'debit' | 'pix' | 'promissory';
+export type PaymentMethod = 'credit' | 'debit' | 'pix' | 'cash' | 'promissory';
 export type PaymentStatus = 'paid' | 'pending';
 
 export interface Payment {
@@ -119,6 +119,10 @@ export interface Payment {
   status: PaymentStatus;
   /** Valor de entrada, apenas na duplicata. */
   downPayment: number;
+  /** Dia em que o saldo pendente foi quitado. */
+  settledAt?: string;
+  /** Forma usada para quitar o saldo pendente. */
+  settledMethod?: PaymentMethod;
 }
 
 export interface Procedure {

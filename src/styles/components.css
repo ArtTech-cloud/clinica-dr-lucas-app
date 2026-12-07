@@ -2844,3 +2844,29 @@ button.tab {
     font-size: 24px;
   }
 }
+
+/* ---------- Pagamento pendente (página do paciente) ---------- */
+
+.pending-pay {
+  margin-top: 16px;
+  border-color: var(--amber-soft);
+}
+
+.pending-pay + .card {
+  margin-top: 16px;
+}
+
+.pending-pay-row {
+  flex-wrap: wrap;
+  cursor: default;
+}
+
+@media (max-width: 640px) {
+  .pending-pay-row .row-trail {
+    flex-basis: 100%;
+  }
+  .pending-pay-row .row-trail .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}

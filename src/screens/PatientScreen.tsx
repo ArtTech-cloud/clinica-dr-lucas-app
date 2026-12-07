@@ -7,10 +7,10 @@ import { ApplicationMap } from '../components/ApplicationMap';
 import { PhotoImg, PhotoSlot } from '../components/PhotoSlot';
 import { useStore } from '../lib/store';
 import { fmtSavedAt, hasDraft, useDraft } from '../lib/drafts';
-import { age, fmtBRL, fmtSmart, todayKey, waLink } from '../lib/dates';
-import { HEALTH_CONDITIONS, HEALTH_QUESTIONS, MARITAL_LABELS, anamneseHighlights, uid } from '../lib/procedures';
+import { addDays, age, diffDays, fmtBRL, fmtSmart, todayKey, waLink } from '../lib/dates';
+import { HEALTH_CONDITIONS, HEALTH_QUESTIONS, MARITAL_LABELS, PAYMENT_LABELS, anamneseHighlights, uid } from '../lib/procedures';
 import { patientById, proceduresFor, timeline, type TimelineEntry } from '../lib/selectors';
-import type { Address, Anamnese, HealthCondition, HealthQuestion, ImageAuthorization, Patient, PhotoKind, Procedure, YesNo } from '../lib/types';
+import type { Address, Anamnese, HealthCondition, HealthQuestion, ImageAuthorization, Patient, PaymentMethod, PhotoKind, Procedure, YesNo } from '../lib/types';
 import { PatientSheet } from './PatientSheet';
 
 type TabId = 'timeline' | 'record' | 'anamnese' | 'procedures';
@@ -146,6 +146,8 @@ export default function PatientScreen() {
         </div>
       </header>
 
+      <PendingPaymentsCard procedures={procedures} />
+
       <Card>
         <div className="auth-row">
           <div className="grow">
@@ -275,7 +277,7 @@ function TimelineItem({ entry, onCompare }: { entry: TimelineEntry; onCompare: (
             (procedure.historic ? (
               <Badge tone="neutral">Histórico</Badge>
             ) : procedure.payment.amount > 0 ? (
-              <PaymentBadge method={procedure.payment.method} status={procedure.payment.status} />
+              <PaymentBadge method={procedure.payment.method} status={procedure.payment.status} settledAt={procedure.payment.settledAt} />
             ) : (
               <Badge tone="outline">Sem cobrança nesta sessão</Badge>
             ))}
@@ -314,6 +316,110 @@ function TimelineItem({ entry, onCompare }: { entry: TimelineEntry; onCompare: (
         )}
       </div>
     </div>
+  );
+}
+
+/* ---------- Pagamento pendente ---------- */
+
+/** Formas aceitas para quitar o saldo (a duplicata é a própria pendência). */
+const SETTLE_METHODS: { value: PaymentMethod; label: string }[] = [
+  { value: 'pix', label: 'Pix' },
+  { value: 'cash', label: 'Dinheiro' },
+  { value: 'debit', label: 'Débito' },
+  { value: 'credit', label: 'Crédito' },
+];
+
+function dueText(due: string): string {
+  const n = diffDays(todayKey(), due);
+  if (n < 0) return `venceu há ${-n} ${n === -1 ? 'dia' : 'dias'} (${fmtSmart(due)})`;
+  if (n === 0) return 'vence hoje';
+  if (n === 1) return 'vence amanhã';
+  return `vence em ${fmtSmart(due)}`;
+}
+
+/** Saldos em aberto do paciente, cada um com o botão "Pagamento realizado". */
+function PendingPaymentsCard({ procedures }: { procedures: Procedure[] }) {
+  const { dispatch } = useStore();
+  const toast = useToast();
+  const [settling, setSettling] = useState<Procedure | null>(null);
+  const [method, setMethod] = useState<PaymentMethod>('pix');
+  const [date, setDate] = useState(todayKey());
+  const pending = procedures.filter((p) => !p.historic && p.payment.status === 'pending');
+  if (pending.length === 0) return null;
+
+  const balanceOf = (p: Procedure) => p.payment.amount - p.payment.downPayment;
+  const open = (p: Procedure) => {
+    setMethod('pix');
+    setDate(todayKey());
+    setSettling(p);
+  };
+  const confirm = () => {
+    if (!settling) return;
+    dispatch({ type: 'SETTLE_PAYMENT', id: settling.id, date: date || todayKey(), method });
+    toast(`Pagamento de ${fmtBRL(balanceOf(settling))} registrado.`);
+    setSettling(null);
+  };
+
+  return (
+    <>
+      <Card className="pending-pay">
+        <div className="card-head">
+          <h2 className="card-title">Pagamento pendente</h2>
+          <Badge tone="amber">{fmtBRL(pending.reduce((sum, p) => sum + balanceOf(p), 0))}</Badge>
+        </div>
+        <div className="list">
+          {pending.map((p) => (
+            <div key={p.id} className="row pending-pay-row">
+              <div className="row-lead">
+                <Icon name="wallet" size={20} />
+              </div>
+              <div className="row-main">
+                <div className="row-title">
+                  {fmtBRL(balanceOf(p))} · {p.name}
+                </div>
+                <div className="row-sub">
+                  {fmtSmart(p.date)} · {PAYMENT_LABELS[p.payment.method]}
+                  {p.payment.downPayment > 0 && ` · total ${fmtBRL(p.payment.amount)}, entrada ${fmtBRL(p.payment.downPayment)}`}
+                  {' · '}
+                  {dueText(addDays(p.date, 15))}
+                </div>
+              </div>
+              <div className="row-trail">
+                <Button size="sm" icon="check" onClick={() => open(p)}>
+                  Pagamento realizado
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <Sheet
+        open={settling !== null}
+        onClose={() => setSettling(null)}
+        title="Confirmar pagamento"
+        subtitle={settling ? `${settling.name} de ${fmtSmart(settling.date)} · saldo de ${fmtBRL(balanceOf(settling))}` : undefined}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setSettling(null)}>
+              Cancelar
+            </Button>
+            <Button icon="check" onClick={confirm}>
+              Confirmar pagamento
+            </Button>
+          </>
+        }
+      >
+        <div className="stack">
+          <Field label="Forma de pagamento">
+            <Segmented<PaymentMethod> ariaLabel="Forma de pagamento" options={SETTLE_METHODS} value={method} onChange={setMethod} />
+          </Field>
+          <Field label="Data do pagamento">
+            <input className="input" type="date" value={date} max={todayKey()} onChange={(e) => setDate(e.target.value)} />
+          </Field>
+        </div>
+      </Sheet>
+    </>
   );
 }
 
@@ -552,7 +658,7 @@ function ProceduresTab({ procedures }: { procedures: Procedure[] }) {
               ) : procedure.payment.amount > 0 ? (
                 <>
                   <span className="small">{fmtBRL(procedure.payment.amount)}</span>
-                  <PaymentBadge method={procedure.payment.method} status={procedure.payment.status} />
+                  <PaymentBadge method={procedure.payment.method} status={procedure.payment.status} settledAt={procedure.payment.settledAt} />
                 </>
               ) : (
                 <Badge tone="outline">Sem cobrança</Badge>

@@ -9,7 +9,7 @@ import {
   type Dispatch,
   type ReactNode,
 } from 'react';
-import type { Anamnese, Appointment, AppointmentStatus, Patient, Photo, Procedure, StoreData } from './types';
+import type { Anamnese, Appointment, AppointmentStatus, Patient, PaymentMethod, Photo, Procedure, StoreData } from './types';
 import { createDemoData } from './demo-data';
 import { idbGet, idbPut } from './db';
 import { importDataUrl } from './photoStore';
@@ -29,6 +29,8 @@ export type Action =
   | { type: 'CLOSE_PACKAGE'; id: string; date: string }
   /** Vincula o procedimento registrado ao agendamento e marca o atendimento como realizado. */
   | { type: 'COMPLETE_APPOINTMENT'; id: string; procedureId: string }
+  /** Quita o saldo pendente de um procedimento ("Pagamento realizado"). */
+  | { type: 'SETTLE_PAYMENT'; id: string; date: string; method: PaymentMethod }
   | { type: 'RESET' }
   /** Dados lidos do banco do aparelho ao abrir o app. */
   | { type: 'LOAD'; data: StoreData };
@@ -70,6 +72,15 @@ function reducer(state: StoreData, action: Action): StoreData {
       };
     case 'COMPLETE_APPOINTMENT':
       return patchAppointment(state, action.id, { status: 'done', procedureId: action.procedureId });
+    case 'SETTLE_PAYMENT':
+      return {
+        ...state,
+        procedures: state.procedures.map((p) =>
+          p.id === action.id
+            ? { ...p, payment: { ...p.payment, status: 'paid', settledAt: action.date, settledMethod: action.method } }
+            : p,
+        ),
+      };
     case 'RESET':
       return createDemoData();
     case 'LOAD':

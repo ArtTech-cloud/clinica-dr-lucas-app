@@ -1,4 +1,5 @@
 import type { AppointmentStatus, AppointmentType, ImageAuthorization, PaymentMethod, PaymentStatus } from '../lib/types';
+import { fmtSmart } from '../lib/dates';
 import { APPOINTMENT_LABELS, PAYMENT_LABELS, STATUS_LABELS } from '../lib/procedures';
 import { Badge } from './ui';
 
@@ -12,8 +13,9 @@ export function StatusBadge({ status }: { status: AppointmentStatus }) {
   return <Badge tone={tone}>{STATUS_LABELS[status]}</Badge>;
 }
 
-export function PaymentBadge({ method, status }: { method: PaymentMethod; status: PaymentStatus }) {
+export function PaymentBadge({ method, status, settledAt }: { method: PaymentMethod; status: PaymentStatus; settledAt?: string }) {
   if (status === 'pending') return <Badge tone="amber">Pagamento pendente</Badge>;
+  if (settledAt) return <Badge tone="green">Quitado em {fmtSmart(settledAt)}</Badge>;
   return <Badge tone="neutral">{PAYMENT_LABELS[method]}</Badge>;
 }
 

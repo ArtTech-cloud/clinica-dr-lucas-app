@@ -1,15 +1,46 @@
+/**
+ * Autorização de imagem do termo de consentimento: "public" = autoriza o uso para fins educativos e de divulgação
+ * profissional; "study" = não autoriza (as fotos ficam só no prontuário).
+ */
 export type ImageAuthorization = 'study' | 'public';
 export type PatientStatus = 'active' | 'inactive';
 export type PatientOrigin = 'new' | 'paper';
 export type MaritalStatus = 'single' | 'married' | 'stable_union' | 'divorced' | 'widowed';
 
-/** Anamnese, com os campos pedidos pelo Dr. Lucas. */
+export type YesNo = 'yes' | 'no' | '';
+
+/** Perguntas de Sim ou Não da ficha de anamnese de toxina botulínica, com campo de detalhe quando a resposta é Sim. */
+export type HealthQuestion = 'disease' | 'medications' | 'allergies' | 'previousToxin' | 'adverseReaction' | 'recentFacial';
+
+/** "Possui histórico de", na ficha de anamnese de toxina botulínica. */
+export type HealthCondition =
+  | 'diabetes'
+  | 'hypertension'
+  | 'neurological'
+  | 'autoimmune'
+  | 'coagulation'
+  | 'pregnancy'
+  | 'breastfeeding';
+
+/** Anamnese: campos pedidos pelo Dr. Lucas e os da ficha impressa de toxina botulínica. */
 export interface Anamnese {
+  /** Respostas Sim ou Não da ficha. Sem resposta = não perguntado. */
+  answers: Partial<Record<HealthQuestion | HealthCondition, YesNo>>;
+  /** Possui alguma doença? Qual. */
+  disease: string;
+  /** Já realizou aplicação de toxina botulínica? Quando. */
+  previousToxin: string;
+  /** Já apresentou reação adversa a procedimentos estéticos? Qual. */
+  adverseReaction: string;
+  /** Realizou algum procedimento facial recente? Qual. */
+  recentFacial: string;
+  /** Data em que o termo de ciência foi assinado no papel (AAAA-MM-DD), ou vazio. */
+  consentSignedAt: string;
   /** Queixa principal. */
   complaint: string;
-  /** Histórico alérgico. */
+  /** Histórico alérgico (quais alergias). */
   allergies: string;
-  /** Uso de medicamentos. */
+  /** Uso contínuo de medicamentos (quais). */
   medications: string;
   /** Já fez algum procedimento? Se sim, qual. */
   previousProcedures: string;
@@ -112,6 +143,10 @@ export interface Procedure {
   quantityMl: number;
   /** Pontos marcados no mapa de aplicação. */
   points: ApplicationPoint[];
+  /** Regiões tratadas (ficha de toxina: testa, glabela, pés de galinha...). */
+  regions: string[];
+  /** Termo de consentimento do procedimento assinado no papel. */
+  consentSigned: boolean;
   notes: string;
   photos: Photo[];
   payment: Payment;

@@ -82,6 +82,8 @@ const PROCEDURE_DEFAULTS = {
   units: 0,
   quantityMl: 0,
   points: [],
+  regions: [],
+  consentSigned: false,
   notes: '',
   photos: [],
   packageTotal: 0,
@@ -91,6 +93,12 @@ const PROCEDURE_DEFAULTS = {
 const EMPTY_ADDRESS: Patient['address'] = { cep: '', street: '', number: '', complement: '', district: '', city: '', state: '' };
 
 const ANAMNESE_DEFAULTS: Anamnese = {
+  answers: {},
+  disease: '',
+  previousToxin: '',
+  adverseReaction: '',
+  recentFacial: '',
+  consentSignedAt: '',
   complaint: '',
   allergies: '',
   medications: '',

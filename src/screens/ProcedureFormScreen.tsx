@@ -3,11 +3,20 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button, Card, EmptyState, Field, IconButton, Segmented, useToast } from '../components/ui';
 import { ApplicationMap } from '../components/ApplicationMap';
 import { PhotoSlot } from '../components/PhotoSlot';
+import { ConsentTermSheet } from '../components/ConsentTermSheet';
 import { Icon } from '../components/icons';
 import { useStore } from '../lib/store';
 import { appointmentById, openPackages, patientById } from '../lib/selectors';
 import { addDays, fmtBRL, fmtDay, fmtFull, todayKey } from '../lib/dates';
-import { PAYMENT_LABELS, PROCEDURE_SUGGESTIONS, hasProcedureName, toggleProcedureName, uid } from '../lib/procedures';
+import {
+  PAYMENT_LABELS,
+  PROCEDURE_SUGGESTIONS,
+  TREATMENT_REGIONS,
+  anamneseHighlights,
+  hasProcedureName,
+  toggleProcedureName,
+  uid,
+} from '../lib/procedures';
 import type { Appointment, ApplicationPoint, PaymentMethod, Procedure } from '../lib/types';
 
 const num = (value: string) => Number(value.replace(',', '.')) || 0;
@@ -69,6 +78,10 @@ export default function ProcedureFormScreen() {
     scheduleReturn: true,
   }));
   const [points, setPoints] = useState<ApplicationPoint[]>([]);
+  const [regions, setRegions] = useState<string[]>([]);
+  const [consentSigned, setConsentSigned] = useState(false);
+  const [termOpen, setTermOpen] = useState(false);
+  const [otherRegions, setOtherRegions] = useState('');
   const [before, setBefore] = useState('');
   const [after, setAfter] = useState('');
   const [error, setError] = useState('');
@@ -79,6 +92,8 @@ export default function ProcedureFormScreen() {
   useEffect(() => {
     setForm((current) => (points.length === 0 ? current : { ...current, units: String(totalUnits) }));
   }, [points, totalUnits]);
+
+  const highlights = anamneseHighlights(patient?.anamnese);
 
   if (!patient) return <EmptyState icon="alert" title="Paciente não encontrado" />;
 
@@ -130,6 +145,14 @@ export default function ProcedureFormScreen() {
       units: num(form.units),
       quantityMl: num(form.quantityMl),
       points,
+      consentSigned,
+      regions: [
+        ...regions,
+        ...otherRegions
+          .split(',')
+          .map((region) => region.trim())
+          .filter((region) => region && !regions.includes(region)),
+      ],
       notes: form.notes.trim(),
       photos: [
         { kind: 'before', src: before },
@@ -185,6 +208,13 @@ export default function ProcedureFormScreen() {
       </header>
 
       <div className="stack">
+        {highlights.length > 0 && (
+          <div className="notice notice-amber">
+            <Icon name="alert" size={18} />
+            <span>Anamnese: {highlights.join(' · ')}.</span>
+          </div>
+        )}
+
         {appointment && (
           <div className="notice">
             <Icon name="calendar" size={18} />
@@ -225,13 +255,38 @@ export default function ProcedureFormScreen() {
               <input className="input" type="time" value={form.time} onChange={(event) => set('time', event.target.value)} />
             </Field>
           </div>
-          <Field label="Queixa principal">
+          {/* Fora de <label>: botões dentro de um rótulo repassam o toque para o primeiro botão. */}
+          <div className="field">
+            <span className="field-label">Regiões tratadas</span>
+            <div className="chips">
+              {TREATMENT_REGIONS.map((region) => (
+                <button
+                  key={region}
+                  type="button"
+                  className={`chip ${regions.includes(region) ? 'active' : ''}`}
+                  onClick={() => setRegions((current) => (current.includes(region) ? current.filter((r) => r !== region) : [...current, region]))}
+                >
+                  {region}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Field label="Outras regiões" hint="Separe por vírgula.">
+            <input
+              className="input"
+              value={otherRegions}
+              onChange={(event) => setOtherRegions(event.target.value)}
+              placeholder="Ex.: nariz, mandíbula"
+              autoComplete="off"
+            />
+          </Field>
+          <Field label="Queixa principal ou objetivo do procedimento">
             <textarea
               className="textarea"
               style={{ minHeight: 72 }}
               value={form.complaint}
               onChange={(event) => set('complaint', event.target.value)}
-              placeholder="O que motivou o atendimento"
+              placeholder="O que motivou o atendimento e o resultado esperado"
             />
           </Field>
         </Card>
@@ -500,6 +555,23 @@ export default function ProcedureFormScreen() {
             </>
           )}
         </Card>
+
+        <Card className="form-section">
+          <h2 className="form-section-title">Termo de consentimento</h2>
+          <p className="small muted">
+            O termo é assinado no papel. Aqui fica registrado que foi assinado, e o texto já sai preenchido para conferir ou imprimir.
+          </p>
+          <label className="check">
+            <input type="checkbox" checked={consentSigned} onChange={(event) => setConsentSigned(event.target.checked)} />
+            Termo de consentimento assinado
+          </label>
+          <div>
+            <Button variant="secondary" size="sm" icon="clipboard" onClick={() => setTermOpen(true)}>
+              Ver termo preenchido
+            </Button>
+          </div>
+        </Card>
+        <ConsentTermSheet open={termOpen} onClose={() => setTermOpen(false)} patient={patient} procedureName={form.name} date={form.date} />
 
         <Card className="form-section">
           <h2 className="form-section-title">Observação</h2>

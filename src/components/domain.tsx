@@ -17,11 +17,11 @@ export function PaymentBadge({ method, status }: { method: PaymentMethod; status
   return <Badge tone="neutral">{PAYMENT_LABELS[method]}</Badge>;
 }
 
-/** RF04: uso somente para estudo (privado) ou autorizado para publicação. */
+/** RF04: autorização de imagem do termo de consentimento (fins educativos e divulgação profissional). */
 export function AuthorizationBadge({ value }: { value: ImageAuthorization }) {
   return value === 'public' ? (
     <Badge tone="bronze">Uso de imagem autorizado</Badge>
   ) : (
-    <Badge tone="outline">Somente uso interno</Badge>
+    <Badge tone="outline">Imagem não autorizada</Badge>
   );
 }

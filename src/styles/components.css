@@ -1803,3 +1803,73 @@ input[type='time'].input {
     padding-left: 62px;
   }
 }
+
+/* Anamnese: perguntas de Sim ou Não da ficha de toxina botulínica. */
+.notice-amber {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.yesno {
+  display: grid;
+  gap: 8px;
+}
+.yesno-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.yesno-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px 28px;
+}
+
+/* Termo de consentimento preenchido. */
+.term {
+  display: grid;
+  gap: 10px;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.term h3 {
+  margin-top: 6px;
+  font: 600 12.5px/1.2 var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.term ul {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+}
+.term-signs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin-top: 28px;
+  font-size: 13px;
+  color: var(--text-2);
+  text-align: center;
+}
+.term-signs span {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.yesno-head > :first-child {
+  flex: 1 1 180px;
+}
+.yesno-head .segmented {
+  flex: none;
+}
+@media (max-width: 699px) {
+  .auth-row {
+    flex-wrap: wrap;
+  }
+  .auth-row > .grow {
+    flex: 1 1 100%;
+  }
+}

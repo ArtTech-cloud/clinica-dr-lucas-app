@@ -218,10 +218,10 @@ export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
         </div>
 
         <h3 className="sheet-section">Uso de imagem</h3>
-        <Field label="Autorização de uso de imagem" hint="Conforme o termo assinado pelo paciente.">
+        <Field label="Autorização de uso de imagem" hint="Autorização de imagem do termo de consentimento: uso para fins educativos e de divulgação profissional.">
           <select className="select" value={form.imageAuthorization} onChange={(event) => set('imageAuthorization', event.target.value as ImageAuthorization)}>
-            <option value="study">Somente uso interno (estudo)</option>
-            <option value="public">Autoriza publicação</option>
+            <option value="study">Não autoriza (fotos só no prontuário)</option>
+            <option value="public">Autoriza</option>
           </select>
         </Field>
         {!patient && (

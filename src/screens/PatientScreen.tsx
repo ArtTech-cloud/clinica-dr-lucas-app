@@ -7,9 +7,9 @@ import { ApplicationMap } from '../components/ApplicationMap';
 import { PhotoSlot } from '../components/PhotoSlot';
 import { useStore } from '../lib/store';
 import { age, fmtBRL, fmtSmart, todayKey, waLink } from '../lib/dates';
-import { MARITAL_LABELS, uid } from '../lib/procedures';
+import { HEALTH_CONDITIONS, HEALTH_QUESTIONS, MARITAL_LABELS, anamneseHighlights, uid } from '../lib/procedures';
 import { patientById, proceduresFor, timeline, type TimelineEntry } from '../lib/selectors';
-import type { Address, Anamnese, ImageAuthorization, Patient, PhotoKind, Procedure } from '../lib/types';
+import type { Address, Anamnese, HealthCondition, HealthQuestion, ImageAuthorization, Patient, PhotoKind, Procedure, YesNo } from '../lib/types';
 import { PatientSheet } from './PatientSheet';
 
 type TabId = 'timeline' | 'record' | 'anamnese' | 'procedures';
@@ -22,6 +22,12 @@ const TABS: { id: TabId; label: string }[] = [
 ];
 
 const EMPTY_ANAMNESE: Anamnese = {
+  answers: {},
+  disease: '',
+  previousToxin: '',
+  adverseReaction: '',
+  recentFacial: '',
+  consentSignedAt: '',
   complaint: '',
   allergies: '',
   medications: '',
@@ -32,6 +38,11 @@ const EMPTY_ANAMNESE: Anamnese = {
   notes: '',
 };
 
+const YES_NO: { value: YesNo; label: string }[] = [
+  { value: 'no', label: 'Não' },
+  { value: 'yes', label: 'Sim' },
+];
+
 const EMPTY_ADDRESS: Address = { cep: '', street: '', number: '', complement: '', district: '', city: '', state: '' };
 
 /** Indica se o registro da linha do tempo tem foto. */
@@ -39,9 +50,10 @@ const hasPhoto = (entry: TimelineEntry) => (entry.kind === 'photo' ? true : entr
 
 const decimal = (value: number) => String(value).replace('.', ',');
 
-/** Produto, lote, diluição, validade, quantidades e pacote em uma linha. */
+/** Regiões, produto, lote, diluição, validade, quantidades e pacote em uma linha. */
 function procedureDetails(procedure: Procedure): string {
   return [
+    procedure.regions.length > 0 && procedure.regions.join(', '),
     procedure.product,
     procedure.lot && `lote ${procedure.lot}`,
     procedure.dilutionMl > 0 && `diluição em ${decimal(procedure.dilutionMl)} ml`,
@@ -107,6 +119,12 @@ export default function PatientScreen() {
             {patient.origin === 'paper' && <Badge tone="neutral">Lançado de ficha de papel</Badge>}
             {patient.status === 'inactive' && <Badge tone="neutral">Inativo</Badge>}
             {pendingTotal > 0 && <Badge tone="amber">Saldo em aberto: {fmtBRL(pendingTotal)}</Badge>}
+            {anamneseHighlights(patient.anamnese).length > 0 && (
+              <Badge tone="amber">
+                Anamnese: {anamneseHighlights(patient.anamnese).length}{' '}
+                {anamneseHighlights(patient.anamnese).length === 1 ? 'resposta a observar' : 'respostas a observar'}
+              </Badge>
+            )}
           </div>
         </div>
         <div className="patient-actions">
@@ -126,13 +144,13 @@ export default function PatientScreen() {
         <div className="auth-row">
           <div className="grow">
             <div className="field-label">Autorização de uso de imagem</div>
-            <div className="small muted">Conforme o termo assinado pelo paciente.</div>
+            <div className="small muted">Autorização de imagem do termo de consentimento: uso para fins educativos e de divulgação profissional.</div>
           </div>
           <Segmented<ImageAuthorization>
             ariaLabel="Autorização de uso de imagem"
             options={[
-              { value: 'study', label: 'Somente uso interno' },
-              { value: 'public', label: 'Pode publicar' },
+              { value: 'study', label: 'Não autoriza' },
+              { value: 'public', label: 'Autoriza' },
             ]}
             value={patient.imageAuthorization}
             onChange={(value) => dispatch({ type: 'UPDATE_PATIENT', id: patient.id, patch: { imageAuthorization: value } })}
@@ -354,28 +372,71 @@ function AnamneseTab({ patientId, anamnese }: { patientId: string; anamnese?: An
     toast('Anamnese salva.');
   }
 
-  const bind = (key: keyof Anamnese) => ({
+  type TextKey = Exclude<keyof Anamnese, 'answers' | 'updatedAt'>;
+  const bind = (key: TextKey) => ({
     value: form[key],
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm((current) => ({ ...current, [key]: event.target.value })),
   });
+  const answer = (key: HealthQuestion | HealthCondition) => form.answers?.[key] ?? '';
+  const setAnswer = (key: HealthQuestion | HealthCondition, value: YesNo) =>
+    setForm((current) => ({ ...current, answers: { ...current.answers, [key]: value } }));
+  const highlights = anamneseHighlights(form);
 
   return (
     <Card className="card-pad">
       <div className="form">
+        {highlights.length > 0 && (
+          <div className="notice notice-amber">
+            <Icon name="alert" size={18} />
+            <span>Respostas a observar: {highlights.join(' · ')}.</span>
+          </div>
+        )}
         <Field label="Queixa principal">
           <textarea className="textarea" style={{ minHeight: 72 }} {...bind('complaint')} placeholder="O que motivou a procura" />
         </Field>
-        <div className="form-grid">
-          <Field label="Uso de medicamentos">
-            <textarea className="textarea" style={{ minHeight: 84 }} {...bind('medications')} placeholder="Nenhum informado" />
-          </Field>
-          <Field label="Histórico alérgico">
-            <textarea className="textarea" style={{ minHeight: 84 }} {...bind('allergies')} placeholder="Nenhuma alergia informada" />
-          </Field>
+
+        <h2 className="form-section-title">Histórico de saúde</h2>
+        {HEALTH_QUESTIONS.map((question) => {
+          const detail = question.detail as TextKey;
+          const showDetail = answer(question.key) === 'yes' || (answer(question.key) === '' && !!form[detail]);
+          return (
+            <div key={question.key} className="yesno">
+              <div className="yesno-head">
+                <span className="field-label">{question.label}</span>
+                <Segmented<YesNo>
+                  ariaLabel={question.label}
+                  options={YES_NO}
+                  value={answer(question.key)}
+                  onChange={(value) => setAnswer(question.key, value)}
+                />
+              </div>
+              {showDetail && (
+                <input className="input" {...bind(detail)} placeholder={question.detailLabel} autoComplete="off" aria-label={`${question.label} ${question.detailLabel}`} />
+              )}
+            </div>
+          );
+        })}
+
+        <div className="field-label">Possui histórico de:</div>
+        <div className="yesno-grid">
+          {HEALTH_CONDITIONS.map((condition) => (
+            <div key={condition.key} className="yesno-head">
+              <span>{condition.label}</span>
+              <Segmented<YesNo>
+                ariaLabel={condition.label}
+                options={YES_NO}
+                value={answer(condition.key)}
+                onChange={(value) => setAnswer(condition.key, value)}
+              />
+            </div>
+          ))}
         </div>
-        <Field label="Já fez algum procedimento estético? Se sim, qual?">
-          <textarea className="textarea" style={{ minHeight: 76 }} {...bind('previousProcedures')} placeholder="Nenhum" />
+
+        <Field label="Procedimentos estéticos já realizados">
+          <textarea className="textarea" style={{ minHeight: 64 }} {...bind('previousProcedures')} placeholder="Nenhum" />
         </Field>
+
+        <h2 className="form-section-title">Hábitos</h2>
         <div className="form-grid">
           <Field label="Alimentação">
             <textarea className="textarea" style={{ minHeight: 84 }} {...bind('diet')} placeholder="Como é a alimentação" />
@@ -392,6 +453,12 @@ function AnamneseTab({ patientId, anamnese }: { patientId: string; anamnese?: An
         <Field label="Observações">
           <textarea className="textarea" {...bind('notes')} />
         </Field>
+
+        <h2 className="form-section-title">Termo de ciência</h2>
+        <Field label="Data em que o termo foi assinado" hint="O termo continua no papel. A assinatura no iPad está prevista para a Fase 2.">
+          <input className="input" type="date" {...bind('consentSignedAt')} />
+        </Field>
+
         <div className="hstack wrap">
           <Button onClick={save}>Salvar anamnese</Button>
           {form.updatedAt && <span className="small muted">Última alteração em {fmtSmart(form.updatedAt.slice(0, 10))}</span>}

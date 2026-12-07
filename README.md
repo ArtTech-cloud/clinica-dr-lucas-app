@@ -5,8 +5,20 @@ App web progressiva (PWA) para iPad e iPhone: pacientes, prontuário com linha d
 ## Situação atual
 
 - **Design e funcionalidades em demonstração.** As telas usam dados fictícios guardados no próprio aparelho (localStorage). Nada é enviado para a internet.
-- **Entrar:** qualquer e-mail e uma senha de pelo menos 4 caracteres.
+- **Entrar:** no computador, qualquer e-mail e uma senha de pelo menos 4 caracteres. Na versão publicada, vale a senha combinada com o Dr. Lucas.
 - **Ainda não feito:** conta real com senha, salvamento na nuvem, notificações no celular e instalação confirmada no iOS. A Fase 2 (API do WhatsApp, assinatura digital e estoque) não começou.
+
+## Demonstração publicada
+
+O app está publicado para o Dr. Lucas testar em `https://arttech-cloud.github.io/clinica-dr-lucas-app/`. A entrada exige a senha combinada com ele, porque ela é gravada nos arquivos publicados. Essa senha apenas impede o acesso de curiosos: não é um login de verdade.
+
+Para publicar uma versão nova, rode na pasta `app`:
+
+```powershell
+.\publish.ps1 -Key senha-de-acesso
+```
+
+O script gera o build e envia o conteúdo de `dist/` para a branch `gh-pages` do repositório `ArtTech-cloud/clinica-dr-lucas-app`. O código-fonte fica na branch `main`. Documentos e fotos de pacientes nunca entram nesse repositório.
 
 ## Como rodar
 

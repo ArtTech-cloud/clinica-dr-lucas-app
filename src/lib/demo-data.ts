@@ -1,4 +1,4 @@
-import type { Address, Anamnese, Appointment, ApplicationPoint, Patient, Photo, Procedure, StoreData } from './types';
+import type { Address, Anamnese, Appointment, ApplicationPoint, Patient, Photo, Procedure, StoreData, WaitlistEntry } from './types';
 import { addDays, startOfWeek, todayKey } from './dates';
 import { placeholder } from './placeholders';
 
@@ -388,5 +388,13 @@ export function createDemoData(): StoreData {
     appt('a9', 'p6', addDays(t, -9), '14:00', 'return', 'done', { procedureId: 'pr7' }),
   ];
 
-  return { patients, procedures, appointments };
+  // Lista de espera do WhatsApp: pessoas que responderam à mensagem de ausência numa semana de promoção.
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+  const waitlist: WaitlistEntry[] = [
+    { id: 'w1', name: 'Bianca Moreira', whatsapp: '(66) 99812-4410', procedure: 'Botox', notes: 'Quer saber o valor da promoção', status: 'waiting', createdAt: hoursAgo(2) },
+    { id: 'w2', name: 'Letícia Prado', whatsapp: '(66) 99704-2288', procedure: 'Preenchimento labial', notes: 'Primeira vez', status: 'waiting', createdAt: hoursAgo(5) },
+    { id: 'w3', name: 'Rafael Antunes', whatsapp: '(66) 99655-0193', procedure: 'Botox', notes: '', status: 'replied', repliedAt: hoursAgo(20), createdAt: hoursAgo(26) },
+  ];
+
+  return { patients, procedures, appointments, settings: [], waitlist };
 }

@@ -1,7 +1,8 @@
-import type { Appointment, Patient, StoreData } from './types';
+import type { Appointment, StoreData } from './types';
 import { addDays, fmtBRL, fmtDay, fromKey, MONTHS_LONG, toKey, WEEKDAYS_LONG, waLink } from './dates';
 import { pendingBalances } from './selectors';
 import { APPOINTMENT_LABELS } from './procedures';
+import { birthdayMessage, messageSettings } from './messages';
 
 /**
  * Regra das notificações no celular do Dr. Lucas (definida em 7 de dezembro de 2026):
@@ -41,13 +42,7 @@ const at = (key: string, time: string) => {
   return d;
 };
 
-const firstName = (patient: Patient) => patient.name.split(' ')[0];
 
-export const birthdayMonthMessage = (patient: Patient) =>
-  `Olá, ${firstName(patient)}! Este mês é o mês do seu aniversário e não poderíamos deixar passar: desejamos um novo ciclo cheio de saúde, alegria e conquistas. Um abraço, Dr. Lucas Barbosa.`;
-
-export const birthdayDayMessage = (patient: Patient) =>
-  `Olá, ${firstName(patient)}! Feliz aniversário! Que o seu dia seja especial e o novo ano venha repleto de saúde e alegria. Um grande abraço, Dr. Lucas Barbosa.`;
 
 /**
  * Avisos que chegam ao celular entre "from" e "until" (inclusive), em ordem de horário.
@@ -106,7 +101,8 @@ export function notificationsBetween(data: StoreData, from: Date, until: Date): 
     });
   }
 
-  // Aniversários: no primeiro dia do mês e no dia, pela manhã, com a mensagem pronta.
+  // Aniversários: no primeiro dia do mês e no dia, pela manhã, com a mensagem pronta (modelos editáveis em Mensagens).
+  const settings = messageSettings(data);
   const years = new Set([from.getFullYear(), until.getFullYear()]);
   for (const patient of data.patients) {
     if (patient.status !== 'active' || !patient.birthDate) continue;
@@ -114,8 +110,8 @@ export function notificationsBetween(data: StoreData, from: Date, until: Date): 
       const day = toKey(new Date(year, Number(patient.birthDate.slice(5, 7)) - 1, Number(patient.birthDate.slice(8, 10))));
       const monthStart = `${day.slice(0, 8)}01`;
       const age = year - Number(patient.birthDate.slice(0, 4));
-      const monthMessage = birthdayMonthMessage(patient);
-      const dayMessage = birthdayDayMessage(patient);
+      const monthMessage = birthdayMessage(settings, patient, false);
+      const dayMessage = birthdayMessage(settings, patient, true);
       list.push({
         id: `bmonth-${patient.id}-${year}`,
         kind: 'birthdayMonth',

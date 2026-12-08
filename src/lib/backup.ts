@@ -17,6 +17,7 @@ export async function exportBackup(data: StoreData): Promise<'shared' | 'downloa
         patients: data.patients.length,
         procedures: data.procedures.length,
         appointments: data.appointments.length,
+        waitlist: data.waitlist.length,
       },
       data,
     },

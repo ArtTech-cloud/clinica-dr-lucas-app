@@ -15,7 +15,8 @@ import {
   upcomingReturns,
 } from '../lib/selectors';
 import { useStore } from '../lib/store';
-import { birthdayDayMessage, birthdayMonthMessage, notificationsBetween, type ClinicNotification } from '../lib/notifications';
+import { notificationsBetween, type ClinicNotification } from '../lib/notifications';
+import { birthdayMessage, messageSettings } from '../lib/messages';
 import type { Appointment, Patient, StoreData } from '../lib/types';
 
 function dueLabel(due: string, ref: string): string {
@@ -56,6 +57,7 @@ export default function HomeScreen() {
 
       <DraftsCard />
       <TodayCard />
+      <WaitlistNotice />
 
       <div className="tiles">
         <Card className="tile">
@@ -220,29 +222,59 @@ export default function HomeScreen() {
 }
 
 function BirthdayRow({ item, group }: { item: { patient: Patient; date: string }; group: string }) {
-  const firstName = item.patient.name.split(' ')[0];
-  // No dia, a mensagem de aniversário; antes disso, a mensagem do mês.
-  const message = item.date === todayKey() ? birthdayDayMessage(item.patient) : birthdayMonthMessage(item.patient);
+  const { data, dispatch } = useStore();
+  const today = todayKey();
+  const patient = item.patient;
+  const firstName = patient.name.split(' ')[0];
+  // No dia, a mensagem de aniversário; antes disso, a mensagem do mês (modelos editáveis em Mensagens).
+  const onTheDay = item.date === today;
+  const message = birthdayMessage(messageSettings(data), patient, onTheDay);
+  // Já enviada: no dia, só conta a mensagem do dia; antes, qualquer envio desde o começo do mês do aniversário.
+  const greetedAt = patient.birthdayGreetedAt ?? '';
+  const greeted = onTheDay ? greetedAt === today : greetedAt >= `${item.date.slice(0, 8)}01` && greetedAt <= item.date;
   return (
     <ListRow
       leading={<Icon name="gift" size={20} />}
-      title={item.patient.name}
-      subtitle={`${group} · ${fmtSmart(item.date)}`}
+      title={<Link className="birthday-name" to={`/pacientes/${patient.id}`}>{patient.name}</Link>}
+      subtitle={`${group} · ${fmtSmart(item.date)}${greeted ? ' · mensagem enviada' : ''}`}
       trailing={
-        item.patient.whatsapp ? (
+        patient.whatsapp ? (
           <a
-            className="icon-btn"
-            href={waLink(item.patient.whatsapp, message)}
+            className={`btn btn-sm ${greeted ? 'btn-ghost' : 'btn-secondary'} wa-btn`}
+            href={waLink(patient.whatsapp, message)}
             target="_blank"
             rel="noreferrer"
-            aria-label={`Parabenizar ${firstName} pelo WhatsApp`}
-            title="Escrever no WhatsApp"
+            aria-label={`${greeted ? 'Enviar de novo' : 'Parabenizar'} ${firstName} pelo WhatsApp`}
+            onClick={() => dispatch({ type: 'UPDATE_PATIENT', id: patient.id, patch: { birthdayGreetedAt: today } })}
           >
-            <Icon name="chat" size={20} />
+            <Icon name={greeted ? 'check' : 'chat'} size={18} />
+            {greeted ? 'Enviada' : 'Parabenizar'}
           </a>
-        ) : undefined
+        ) : (
+          <Badge tone="neutral">Sem WhatsApp</Badge>
+        )
       }
     />
+  );
+}
+
+/** Aviso de quem está na lista de espera do WhatsApp, só quando há alguém aguardando. */
+function WaitlistNotice() {
+  const { data } = useStore();
+  const waiting = data.waitlist.filter((w) => w.status === 'waiting');
+  if (waiting.length === 0) return null;
+  const names = waiting.map((w) => w.name.split(' ')[0]);
+  return (
+    <Link className="notice waitlist-notice" to="/mensagens">
+      <Icon name="chat" size={18} />
+      <span className="grow">
+        <strong>
+          {waiting.length} {waiting.length === 1 ? 'pessoa aguardando' : 'pessoas aguardando'} resposta no WhatsApp
+        </strong>
+        <span className="small muted"> · {names.slice(0, 3).join(', ')}{names.length > 3 ? ` e mais ${names.length - 3}` : ''}</span>
+      </span>
+      <span className="link">Responder</span>
+    </Link>
   );
 }
 

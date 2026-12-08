@@ -95,6 +95,8 @@ export interface Patient {
   /** "paper" = lançado a partir de ficha manuscrita. */
   origin: PatientOrigin;
   anamnese?: Anamnese;
+  /** Dia (AAAA-MM-DD) em que a mensagem de aniversário foi aberta no WhatsApp pela última vez. */
+  birthdayGreetedAt?: string;
   /** Fotos avulsas, sem atendimento registrado (fotos antigas importadas). */
   photos: Photo[];
   createdAt: string;
@@ -193,8 +195,50 @@ export interface Appointment {
   procedureId?: string;
 }
 
+/**
+ * Número do WhatsApp do Dr. Lucas e modelos de mensagem pronta. Um registro só (id "principal"),
+ * sincronizado entre o iPad e o iPhone. Nos modelos, {nome} e {procedimento} são trocados na hora do envio.
+ */
+export interface MessageSettings {
+  id: string;
+  /** WhatsApp da clínica, com DDD. */
+  clinicWhatsapp: string;
+  /** Aniversário, no próprio dia. */
+  birthdayDay: string;
+  /** Aniversário, no começo do mês (antes do dia). */
+  birthdayMonth: string;
+  /** Mensagem de ausência para o WhatsApp Business nos períodos de muita procura. */
+  waitAway: string;
+  /** Resposta a quem está na lista de espera, quando o Dr. Lucas consegue atender. */
+  waitReply: string;
+  /** Texto já escrito no link de contato (Instagram, site), para a cliente mandar nome e procedimento. */
+  contactLink: string;
+  updatedAt: string;
+}
+
+export type WaitlistStatus = 'waiting' | 'replied' | 'scheduled' | 'closed';
+
+/** Pessoa que escreveu no WhatsApp num período de muita procura e aguarda resposta. */
+export interface WaitlistEntry {
+  id: string;
+  name: string;
+  whatsapp: string;
+  /** Procedimento desejado, como a pessoa contou. */
+  procedure: string;
+  notes: string;
+  status: WaitlistStatus;
+  /** Quando a resposta foi aberta no WhatsApp. */
+  repliedAt?: string;
+  /** Paciente cadastrado a partir da lista, ao agendar. */
+  patientId?: string;
+  createdAt: string;
+}
+
 export interface StoreData {
   patients: Patient[];
   procedures: Procedure[];
   appointments: Appointment[];
+  /** Configuração das mensagens (no máximo um registro). */
+  settings: MessageSettings[];
+  waitlist: WaitlistEntry[];
 }

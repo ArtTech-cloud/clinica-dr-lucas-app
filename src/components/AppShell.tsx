@@ -11,6 +11,7 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: '/', label: 'Início', icon: 'home', end: true },
   { to: '/agenda', label: 'Agenda', icon: 'calendar' },
   { to: '/pacientes', label: 'Pacientes', icon: 'users' },
+  { to: '/mensagens', label: 'Mensagens', icon: 'chat' },
 ];
 
 /**
@@ -190,6 +191,13 @@ export function AppShell() {
             <span>
               <strong>Paciente</strong>
               <small>Cadastro com os dados básicos</small>
+            </span>
+          </button>
+          <button type="button" className="new-option" onClick={() => go('/mensagens?novo=1')}>
+            <Icon name="chat" size={22} />
+            <span>
+              <strong>Pessoa na lista de espera</strong>
+              <small>Quem escreveu no WhatsApp e aguarda resposta</small>
             </span>
           </button>
           <button type="button" className="new-option" onClick={() => go('/pacientes')}>

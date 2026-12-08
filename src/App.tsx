@@ -6,6 +6,7 @@ import AgendaScreen from './screens/AgendaScreen';
 import CompareScreen from './screens/CompareScreen';
 import HomeScreen from './screens/HomeScreen';
 import LoginScreen from './screens/LoginScreen';
+import MessagesScreen from './screens/MessagesScreen';
 import PatientScreen from './screens/PatientScreen';
 import PatientsScreen from './screens/PatientsScreen';
 import ProcedureFormScreen from './screens/ProcedureFormScreen';
@@ -29,6 +30,7 @@ export default function App() {
             <Route path="/agenda" element={<AgendaScreen />} />
             <Route path="/pacientes" element={<PatientsScreen />} />
             <Route path="/pacientes/:id" element={<PatientScreen />} />
+            <Route path="/mensagens" element={<MessagesScreen />} />
           </Route>
           {/* Atendimento guiado em tela cheia, sem o menu, para aproveitar o espaço do iPad e do iPhone. */}
           <Route path="/pacientes/:id/procedimento" element={<ProcedureFormScreen />} />

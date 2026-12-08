@@ -25,7 +25,7 @@ import {
 } from 'firebase/firestore';
 import { connectStorageEmulator, getDownloadURL, getStorage, ref, uploadBytes, type FirebaseStorage } from 'firebase/storage';
 import type { CloudAdapter, CloudSession, CollectionName } from './cloud';
-import type { Appointment, Patient, Procedure, StoreData } from './types';
+import type { Appointment, MessageSettings, Patient, Procedure, StoreData, WaitlistEntry } from './types';
 
 /**
  * Adaptador do Firebase (Firestore, Storage e Authentication), com dados em São Paulo.
@@ -34,6 +34,8 @@ import type { Appointment, Patient, Procedure, StoreData } from './types';
  *   clinica/principal/pacientes/{id}
  *   clinica/principal/procedimentos/{id}
  *   clinica/principal/agendamentos/{id}
+ *   clinica/principal/configuracoes/principal   (WhatsApp e modelos de mensagem)
+ *   clinica/principal/espera/{id}               (lista de espera do WhatsApp)
  * Fotos no Storage: clinica/principal/fotos/{id}.jpg
  *
  * O Firestore guarda uma cópia no aparelho (IndexedDB). Se a internet cair no meio de um atendimento,
@@ -44,6 +46,8 @@ const PATHS: Record<CollectionName, string> = {
   patients: `${ROOT}/pacientes`,
   procedures: `${ROOT}/procedimentos`,
   appointments: `${ROOT}/agendamentos`,
+  settings: `${ROOT}/configuracoes`,
+  waitlist: `${ROOT}/espera`,
 };
 
 /** Campos de controle gravados junto com cada registro. Não fazem parte do modelo do app. */
@@ -129,11 +133,13 @@ export function createFirebaseAdapter(config: FirebaseOptions): CloudAdapter {
       const { db } = get();
       const latest: Partial<StoreData> = {};
       const emit = () => {
-        if (!latest.patients || !latest.procedures || !latest.appointments) return;
+        if (!latest.patients || !latest.procedures || !latest.appointments || !latest.settings || !latest.waitlist) return;
         listener({
           patients: [...latest.patients].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
           procedures: [...latest.procedures].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
           appointments: [...latest.appointments].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)),
+          settings: latest.settings,
+          waitlist: [...latest.waitlist].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')),
         });
       };
       const fail = (error: unknown) => {
@@ -155,6 +161,14 @@ export function createFirebaseAdapter(config: FirebaseOptions): CloudAdapter {
         }, fail),
         onSnapshot(collection(db, PATHS.appointments), (snap) => {
           latest.appointments = snap.docs.map((d) => stripMeta<Appointment>(d.data()));
+          emit();
+        }, fail),
+        onSnapshot(collection(db, PATHS.settings), (snap) => {
+          latest.settings = snap.docs.map((d) => stripMeta<MessageSettings>(d.data()));
+          emit();
+        }, fail),
+        onSnapshot(collection(db, PATHS.waitlist), (snap) => {
+          latest.waitlist = snap.docs.map((d) => stripMeta<WaitlistEntry>(d.data()));
           emit();
         }, fail),
       ];

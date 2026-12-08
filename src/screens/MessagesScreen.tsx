@@ -1,0 +1,621 @@
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Badge, Button, Card, EmptyState, Field, PageHeader, Segmented, Sheet, useToast } from '../components/ui';
+import { Icon } from '../components/icons';
+import { useStore } from '../lib/store';
+import { waLink } from '../lib/dates';
+import { PROCEDURE_SUGGESTIONS, uid } from '../lib/procedures';
+import {
+  contactLink,
+  copyText,
+  DEFAULT_SETTINGS,
+  fillTemplate,
+  fmtPhone,
+  isValidPhone,
+  messageSettings,
+  normalizePhone,
+  waitReplyMessage,
+} from '../lib/messages';
+import type { MessageSettings, Patient, WaitlistEntry, WaitlistStatus } from '../lib/types';
+
+type TemplateKey = 'waitAway' | 'waitReply' | 'birthdayDay' | 'birthdayMonth' | 'contactLink';
+
+const TEMPLATES: { key: TemplateKey; title: string; hint: string }[] = [
+  { key: 'waitReply', title: 'Resposta da lista de espera', hint: 'Abre na conversa de quem está na lista, quando você consegue atender.' },
+  { key: 'birthdayDay', title: 'Aniversário, no dia', hint: 'Enviada pela tela inicial, no dia do aniversário.' },
+  { key: 'birthdayMonth', title: 'Aniversário, no mês', hint: 'Enviada pela tela inicial, antes do dia.' },
+];
+
+const TEMPLATE_TITLES: Record<TemplateKey, string> = {
+  waitAway: 'Mensagem de ausência',
+  waitReply: 'Resposta da lista de espera',
+  birthdayDay: 'Aniversário, no dia',
+  birthdayMonth: 'Aniversário, no mês',
+  contactLink: 'Texto do link de contato',
+};
+
+const EXAMPLE = { name: 'Maria Souza', procedure: 'botox' };
+
+/** "há 5 min", "há 2 h", "há 3 dias". */
+function ago(iso: string): string {
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (minutes < 60) return minutes <= 1 ? 'agora' : `há ${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `há ${hours} h`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? 'ontem' : `há ${days} dias`;
+}
+
+/**
+ * Mensagens prontas do WhatsApp: lista de espera dos períodos de muita procura, mensagem de ausência
+ * para o WhatsApp Business, modelos de aniversário e o link de contato com o número do Dr. Lucas.
+ */
+export default function MessagesScreen() {
+  const { data, dispatch } = useStore();
+  const toast = useToast();
+  const settings = messageSettings(data);
+  const [params, setParams] = useSearchParams();
+  const [adding, setAdding] = useState(params.get('novo') === '1');
+  const [editing, setEditing] = useState<TemplateKey | null>(null);
+  const [numberOpen, setNumberOpen] = useState(false);
+  const [filter, setFilter] = useState<'open' | 'closed'>('open');
+
+  useEffect(() => {
+    if (params.get('novo') === '1') {
+      setAdding(true);
+      setParams({}, { replace: true });
+    }
+  }, [params, setParams]);
+
+  const save = (patch: Partial<MessageSettings>) =>
+    dispatch({ type: 'SAVE_SETTINGS', settings: { ...settings, ...patch, updatedAt: new Date().toISOString() } });
+
+  const waiting = data.waitlist.filter((w) => w.status === 'waiting');
+  const replied = data.waitlist.filter((w) => w.status === 'replied');
+  const closed = data.waitlist.filter((w) => w.status === 'scheduled' || w.status === 'closed');
+  // Quem chegou primeiro é respondido primeiro.
+  const byArrival = (a: WaitlistEntry, b: WaitlistEntry) => a.createdAt.localeCompare(b.createdAt);
+  const openList = [...waiting.sort(byArrival), ...replied.sort(byArrival)];
+  const list = filter === 'open' ? openList : [...closed].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  async function copy(text: string, done: string) {
+    toast((await copyText(text)) ? done : 'Não foi possível copiar. Selecione o texto e copie.');
+  }
+
+  const link = contactLink(settings);
+
+  return (
+    <>
+      <PageHeader
+        title="Mensagens"
+        subtitle={
+          settings.clinicWhatsapp
+            ? `Seu WhatsApp: ${fmtPhone(settings.clinicWhatsapp)} · ${waiting.length} ${waiting.length === 1 ? 'pessoa aguardando' : 'pessoas aguardando'}`
+            : `${waiting.length} ${waiting.length === 1 ? 'pessoa aguardando' : 'pessoas aguardando'} resposta`
+        }
+        actions={
+          <Button icon="plus" onClick={() => setAdding(true)}>
+            Anotar na espera
+          </Button>
+        }
+      />
+
+      {!settings.clinicWhatsapp && (
+        <div className="notice msg-setup">
+          <Icon name="chat" size={18} />
+          <span className="grow">Cadastre o seu número do WhatsApp para gerar o link de contato do Instagram e do site.</span>
+          <button type="button" className="link" onClick={() => setNumberOpen(true)}>
+            Cadastrar número
+          </button>
+        </div>
+      )}
+
+      <div className="home-grid">
+        <div className="stack">
+          <Card>
+            <div className="card-head msg-waitlist-head">
+              <h2 className="card-title">Lista de espera</h2>
+              <Segmented
+                ariaLabel="Filtrar lista de espera"
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { value: 'open', label: `Em aberto (${openList.length})` },
+                  { value: 'closed', label: closed.length ? `Encerradas (${closed.length})` : 'Encerradas' },
+                ]}
+              />
+            </div>
+            {list.length > 0 ? (
+              <div className="list">
+                {list.map((entry) => (
+                  <WaitlistRow key={entry.id} entry={entry} settings={settings} />
+                ))}
+              </div>
+            ) : filter === 'open' ? (
+              <EmptyState
+                icon="chat"
+                title="Ninguém aguardando resposta"
+                text="Nas semanas de muita procura, anote aqui quem respondeu à mensagem de ausência com o nome e o procedimento."
+                action={
+                  <Button variant="secondary" icon="plus" onClick={() => setAdding(true)}>
+                    Anotar na espera
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState icon="check" title="Nenhuma conversa encerrada" />
+            )}
+          </Card>
+        </div>
+
+        <div className="stack">
+          <Card>
+            <div className="card-head">
+              <h2 className="card-title">Mensagem de ausência</h2>
+              <button type="button" className="link" onClick={() => setEditing('waitAway')}>
+                Editar
+              </button>
+            </div>
+            <div className="msg-body">
+              <p className="small muted msg-lead">
+                Responde na hora quem escreve quando você não consegue atender, já pedindo o nome e o procedimento.
+              </p>
+              <div className="msg-preview">{settings.waitAway}</div>
+              <div className="msg-actions">
+                <Button icon="clipboard" onClick={() => void copy(settings.waitAway, 'Mensagem copiada. Agora cole no WhatsApp Business.')}>
+                  Copiar mensagem
+                </Button>
+              </div>
+              <details className="msg-howto">
+                <summary>Como ligar no WhatsApp Business</summary>
+                <ol>
+                  <li>Abra o WhatsApp Business e toque em Configurações (no iPhone) ou em Mais opções (no Android).</li>
+                  <li>Entre em Ferramentas comerciais e depois em Mensagem de ausência.</li>
+                  <li>Ative "Enviar mensagem de ausência", apague o texto que vem pronto e cole a mensagem copiada.</li>
+                  <li>
+                    Em Programar, escolha "Sempre enviar" durante a promoção, ou "Programação personalizada" com o começo e o fim da semana.
+                  </li>
+                  <li>
+                    Em Destinatários, escolha "Todos que não estão nos contatos", para família e amigos salvos não receberem a mensagem.
+                    Desligue quando a procura voltar ao normal.
+                  </li>
+                </ol>
+                <p className="small muted">
+                  A mensagem de ausência é do próprio WhatsApp Business e não tem custo. O app não lê as conversas: quem responder com o
+                  nome e o procedimento você anota na lista de espera.
+                </p>
+              </details>
+            </div>
+          </Card>
+
+          <Card>
+            <div className="card-head">
+              <h2 className="card-title">Modelos de mensagem</h2>
+            </div>
+            <div className="list">
+              {TEMPLATES.map((template) => (
+                <button key={template.key} type="button" className="row msg-template" onClick={() => setEditing(template.key)}>
+                  <div className="row-main">
+                    <div className="row-title">{template.title}</div>
+                    <div className="row-sub msg-clamp">{fillTemplate(settings[template.key], EXAMPLE)}</div>
+                  </div>
+                  <div className="row-trail">
+                    <span className="link">Editar</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </Card>
+
+          <Card>
+            <div className="card-head">
+              <h2 className="card-title">Seu WhatsApp</h2>
+              <button type="button" className="link" onClick={() => setNumberOpen(true)}>
+                {settings.clinicWhatsapp ? 'Alterar' : 'Cadastrar'}
+              </button>
+            </div>
+            {settings.clinicWhatsapp ? (
+              <div className="msg-body">
+                <div className="msg-number">{fmtPhone(settings.clinicWhatsapp)}</div>
+                <p className="small muted msg-lead">
+                  Link de contato para a bio do Instagram e o botão do site. Quem toca nele já abre a conversa com você com esta mensagem
+                  escrita:
+                </p>
+                <div className="msg-preview msg-preview-sm">{settings.contactLink}</div>
+                <div className="msg-link">{link}</div>
+                <div className="msg-actions">
+                  <Button icon="clipboard" onClick={() => void copy(link, 'Link copiado.')}>
+                    Copiar link
+                  </Button>
+                  <Button variant="secondary" onClick={() => setEditing('contactLink')}>
+                    Editar texto
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <EmptyState
+                icon="chat"
+                title="Número não cadastrado"
+                text="Com o número, o app monta o link de contato com a mensagem já escrita."
+              />
+            )}
+          </Card>
+        </div>
+      </div>
+
+      <WaitlistSheet open={adding} onClose={() => setAdding(false)} />
+      <TemplateSheet
+        key={editing ?? 'none'}
+        templateKey={editing}
+        value={editing ? settings[editing] : ''}
+        onClose={() => setEditing(null)}
+        onSave={(value) => {
+          if (!editing) return;
+          save({ [editing]: value });
+          toast('Mensagem salva.');
+          setEditing(null);
+        }}
+      />
+      <NumberSheet
+        open={numberOpen}
+        value={settings.clinicWhatsapp}
+        onClose={() => setNumberOpen(false)}
+        onSave={(value) => {
+          save({ clinicWhatsapp: value });
+          toast('Número salvo.');
+          setNumberOpen(false);
+        }}
+      />
+    </>
+  );
+}
+
+const STATUS_BADGES: Record<WaitlistStatus, { tone: 'amber' | 'bronze' | 'green' | 'neutral'; label: string }> = {
+  waiting: { tone: 'amber', label: 'Aguardando' },
+  replied: { tone: 'bronze', label: 'Respondida' },
+  scheduled: { tone: 'green', label: 'Agendada' },
+  closed: { tone: 'neutral', label: 'Encerrada' },
+};
+
+function WaitlistRow({ entry, settings }: { entry: WaitlistEntry; settings: MessageSettings }) {
+  const { data, dispatch } = useStore();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const badge = STATUS_BADGES[entry.status];
+  const update = (patch: Partial<WaitlistEntry>) => dispatch({ type: 'UPDATE_WAITLIST', id: entry.id, patch });
+  const open = entry.status === 'waiting' || entry.status === 'replied';
+
+  /** Usa o cadastro com o mesmo WhatsApp ou cria um novo, e abre o novo agendamento com o procedimento anotado. */
+  function schedule() {
+    const phone = normalizePhone(entry.whatsapp);
+    let patient = entry.patientId ? data.patients.find((p) => p.id === entry.patientId) : undefined;
+    if (!patient && phone) patient = data.patients.find((p) => normalizePhone(p.whatsapp) === phone);
+    if (!patient) {
+      const created: Patient = {
+        id: uid(),
+        name: entry.name.trim(),
+        birthDate: '',
+        maritalStatus: '',
+        occupation: '',
+        cpf: '',
+        rg: '',
+        whatsapp: entry.whatsapp.trim(),
+        phone: '',
+        email: '',
+        address: { cep: '', street: '', number: '', complement: '', district: '', city: '', state: '' },
+        imageAuthorization: 'study',
+        status: 'active',
+        origin: 'new',
+        photos: [],
+        createdAt: new Date().toISOString(),
+      };
+      dispatch({ type: 'ADD_PATIENT', patient: created });
+      toast(`${created.name} entrou na lista de pacientes.`);
+      patient = created;
+    }
+    update({ status: 'scheduled', patientId: patient.id });
+    navigate(`/agenda?novo=1&paciente=${patient.id}&obs=${encodeURIComponent(entry.procedure)}`);
+  }
+
+  return (
+    <div className="row waitlist-row">
+      <div className="row-main">
+        <div className="row-title">
+          {entry.name}
+          <Badge tone={badge.tone}>{badge.label}</Badge>
+        </div>
+        <div className="row-sub">
+          {[entry.procedure || 'Procedimento não informado', entry.whatsapp && fmtPhone(entry.whatsapp), `anotada ${ago(entry.createdAt)}`]
+            .filter(Boolean)
+            .join(' · ')}
+        </div>
+        {entry.notes && <div className="row-sub waitlist-notes">{entry.notes}</div>}
+        {entry.status === 'replied' && entry.repliedAt && <div className="row-sub">Respondida {ago(entry.repliedAt)}</div>}
+        <div className="waitlist-actions">
+          {open && entry.whatsapp && (
+            <a
+              className={`btn btn-sm ${entry.status === 'waiting' ? 'btn-primary' : 'btn-secondary'}`}
+              href={waLink(entry.whatsapp, waitReplyMessage(settings, entry))}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => update({ status: 'replied', repliedAt: new Date().toISOString() })}
+            >
+              <Icon name="chat" size={18} />
+              {entry.status === 'waiting' ? 'Responder' : 'Responder de novo'}
+            </a>
+          )}
+          {open && (
+            <Button size="sm" variant="secondary" icon="calendar" onClick={schedule}>
+              Agendar
+            </Button>
+          )}
+          {open && (
+            <Button size="sm" variant="ghost" onClick={() => update({ status: 'closed' })}>
+              Encerrar
+            </Button>
+          )}
+          {entry.status === 'scheduled' && entry.patientId && (
+            <Button size="sm" variant="secondary" onClick={() => navigate(`/pacientes/${entry.patientId}`)}>
+              Ver paciente
+            </Button>
+          )}
+          {!open && (
+            <Button size="sm" variant="ghost" onClick={() => update({ status: 'waiting' })}>
+              Voltar para a espera
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const EMPTY_ENTRY = { name: '', whatsapp: '', procedure: '', notes: '' };
+
+/** Anotar quem respondeu à mensagem de ausência. */
+function WaitlistSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { dispatch } = useStore();
+  const toast = useToast();
+  const [form, setForm] = useState(EMPTY_ENTRY);
+  const [error, setError] = useState('');
+  const set = (key: keyof typeof EMPTY_ENTRY, value: string) => setForm((current) => ({ ...current, [key]: value }));
+
+  useEffect(() => {
+    if (open) {
+      setForm(EMPTY_ENTRY);
+      setError('');
+    }
+  }, [open]);
+
+  function save() {
+    if (!form.name.trim()) {
+      setError('Informe o nome.');
+      return;
+    }
+    if (form.whatsapp.trim() && !isValidPhone(form.whatsapp)) {
+      setError('Confira o WhatsApp: DDD e número, como (66) 99999-0000.');
+      return;
+    }
+    dispatch({
+      type: 'ADD_WAITLIST',
+      entry: {
+        id: uid(),
+        name: form.name.trim(),
+        whatsapp: form.whatsapp.trim(),
+        procedure: form.procedure.trim(),
+        notes: form.notes.trim(),
+        status: 'waiting',
+        createdAt: new Date().toISOString(),
+      },
+    });
+    toast(`${form.name.trim()} está na lista de espera.`);
+    onClose();
+  }
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Anotar na lista de espera"
+      subtitle="Dados que a pessoa mandou em resposta à mensagem de ausência"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Voltar
+          </Button>
+          <Button onClick={save}>Anotar</Button>
+        </>
+      }
+    >
+      <div className="form">
+        <Field label="Nome">
+          <input
+            className="input"
+            value={form.name}
+            onChange={(e) => set('name', e.target.value)}
+            placeholder="Nome da pessoa"
+            autoComplete="off"
+          />
+        </Field>
+        <Field label="WhatsApp" hint="Para abrir a conversa com a resposta pronta.">
+          <input
+            className="input"
+            type="tel"
+            inputMode="tel"
+            value={form.whatsapp}
+            onChange={(e) => set('whatsapp', e.target.value)}
+            placeholder="(66) 99999-0000"
+            autoComplete="off"
+          />
+        </Field>
+        <Field label="Procedimento desejado">
+          <input
+            className="input"
+            value={form.procedure}
+            onChange={(e) => set('procedure', e.target.value)}
+            placeholder="Ex.: Botox"
+            autoComplete="off"
+          />
+        </Field>
+        <div className="chips-wrap">
+          {PROCEDURE_SUGGESTIONS.map((name) => (
+            <button
+              key={name}
+              type="button"
+              className={`chip ${form.procedure === name ? 'active' : ''}`}
+              onClick={() => set('procedure', name)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+        <Field label="Observação" hint="Opcional. Ex.: já é paciente, quer saber o valor da promoção.">
+          <textarea className="textarea" rows={2} value={form.notes} onChange={(e) => set('notes', e.target.value)} />
+        </Field>
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+function TemplateSheet({
+  templateKey,
+  value,
+  onClose,
+  onSave,
+}: {
+  templateKey: TemplateKey | null;
+  value: string;
+  onClose: () => void;
+  onSave: (value: string) => void;
+}) {
+  const [text, setText] = useState(value);
+  if (!templateKey) return null;
+  const usesFields = templateKey !== 'waitAway' && templateKey !== 'contactLink';
+  const fields = templateKey === 'waitReply' ? '{nome} e {procedimento}' : '{nome}';
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={TEMPLATE_TITLES[templateKey]}
+      subtitle={usesFields ? `${fields} são trocados pelos dados de cada pessoa na hora do envio.` : undefined}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Voltar
+          </Button>
+          <Button onClick={() => onSave(text.trim() || DEFAULT_SETTINGS[templateKey])} disabled={!text.trim()}>
+            Salvar mensagem
+          </Button>
+        </>
+      }
+    >
+      <div className="form">
+        <Field label="Mensagem">
+          <textarea
+            className="textarea msg-textarea"
+            rows={templateKey === 'waitAway' ? 12 : 6}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </Field>
+        {usesFields && (
+          <div className="hstack msg-insert">
+            <span className="small muted">Inserir:</span>
+            <button type="button" className="chip" onClick={() => setText((t) => `${t}{nome}`)}>
+              {'{nome}'}
+            </button>
+            {templateKey === 'waitReply' && (
+              <button type="button" className="chip" onClick={() => setText((t) => `${t}{procedimento}`)}>
+                {'{procedimento}'}
+              </button>
+            )}
+          </div>
+        )}
+        {usesFields && (
+          <Field label="Como fica para a paciente Maria Souza">
+            <div className="msg-preview">{fillTemplate(text, EXAMPLE)}</div>
+          </Field>
+        )}
+        {text !== DEFAULT_SETTINGS[templateKey] && (
+          <button type="button" className="link msg-restore" onClick={() => setText(DEFAULT_SETTINGS[templateKey])}>
+            Voltar ao texto padrão
+          </button>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+function NumberSheet({
+  open,
+  value,
+  onClose,
+  onSave,
+}: {
+  open: boolean;
+  value: string;
+  onClose: () => void;
+  onSave: (value: string) => void;
+}) {
+  const [number, setNumber] = useState(value ? fmtPhone(value) : '');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (open) {
+      setNumber(value ? fmtPhone(value) : '');
+      setError('');
+    }
+  }, [open, value]);
+
+  function save() {
+    if (!isValidPhone(number)) {
+      setError('Informe o DDD e o número, como (66) 99999-0000.');
+      return;
+    }
+    onSave(normalizePhone(number));
+  }
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Seu WhatsApp"
+      subtitle="O número que atende as clientes"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Voltar
+          </Button>
+          <Button onClick={save}>Salvar número</Button>
+        </>
+      }
+    >
+      <div className="form">
+        <Field
+          label="WhatsApp do Dr. Lucas"
+          hint="As mensagens prontas abrem no WhatsApp deste aparelho. O número serve para o link de contato do Instagram e do site."
+        >
+          <input
+            className="input"
+            type="tel"
+            inputMode="tel"
+            value={number}
+            onChange={(e) => setNumber(e.target.value)}
+            placeholder="(66) 99999-0000"
+            autoComplete="off"
+          />
+        </Field>
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </Sheet>
+  );
+}

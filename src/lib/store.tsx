@@ -10,7 +10,18 @@ import {
   type Dispatch,
   type ReactNode,
 } from 'react';
-import type { Anamnese, Appointment, AppointmentStatus, Patient, PaymentMethod, Photo, Procedure, StoreData } from './types';
+import type {
+  Anamnese,
+  Appointment,
+  AppointmentStatus,
+  MessageSettings,
+  Patient,
+  PaymentMethod,
+  Photo,
+  Procedure,
+  StoreData,
+  WaitlistEntry,
+} from './types';
 import { createDemoData } from './demo-data';
 import { idbGet, idbPut } from './db';
 import { importDataUrl } from './photoStore';
@@ -33,6 +44,10 @@ export type Action =
   | { type: 'COMPLETE_APPOINTMENT'; id: string; procedureId: string }
   /** Quita o saldo pendente de um procedimento ("Pagamento realizado"). */
   | { type: 'SETTLE_PAYMENT'; id: string; date: string; method: PaymentMethod }
+  /** Número do WhatsApp e modelos de mensagem pronta. */
+  | { type: 'SAVE_SETTINGS'; settings: MessageSettings }
+  | { type: 'ADD_WAITLIST'; entry: WaitlistEntry }
+  | { type: 'UPDATE_WAITLIST'; id: string; patch: Partial<WaitlistEntry> }
   | { type: 'RESET' }
   /** Dados lidos do banco do aparelho ao abrir o app. */
   | { type: 'LOAD'; data: StoreData };
@@ -83,6 +98,12 @@ function reducer(state: StoreData, action: Action): StoreData {
             : p,
         ),
       };
+    case 'SAVE_SETTINGS':
+      return { ...state, settings: [action.settings, ...state.settings.filter((s) => s.id !== action.settings.id)] };
+    case 'ADD_WAITLIST':
+      return { ...state, waitlist: [action.entry, ...state.waitlist] };
+    case 'UPDATE_WAITLIST':
+      return { ...state, waitlist: state.waitlist.map((w) => (w.id === action.id ? { ...w, ...action.patch } : w)) };
     case 'RESET':
       return createDemoData();
     case 'LOAD':
@@ -164,6 +185,9 @@ function migrate(data: StoreData): StoreData {
       return { ...PROCEDURE_DEFAULTS, ...procedure, name };
     }),
     appointments: data.appointments,
+    // Coleções criadas depois: dados de versões anteriores chegam sem elas.
+    settings: data.settings ?? [],
+    waitlist: data.waitlist ?? [],
   };
 }
 
@@ -271,7 +295,7 @@ interface StoreValue {
 
 const StoreContext = createContext<StoreValue | null>(null);
 
-export const emptyData = (): StoreData => ({ patients: [], procedures: [], appointments: [] });
+export const emptyData = (): StoreData => ({ patients: [], procedures: [], appointments: [], settings: [], waitlist: [] });
 
 /** JSON com as chaves em ordem, para comparar um registro do aparelho com a versão da nuvem. */
 function stableJson(value: unknown): string {
@@ -282,7 +306,7 @@ function stableJson(value: unknown): string {
   );
 }
 
-const COLLECTIONS: CollectionName[] = ['patients', 'procedures', 'appointments'];
+const COLLECTIONS: CollectionName[] = ['patients', 'procedures', 'appointments', 'settings', 'waitlist'];
 
 export function AppProviders({ children }: { children: ReactNode }) {
   return cloud.kind === 'remote' ? <RemoteProvider>{children}</RemoteProvider> : <LocalProvider>{children}</LocalProvider>;

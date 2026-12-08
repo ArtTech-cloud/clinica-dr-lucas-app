@@ -12,7 +12,7 @@ export interface CloudSession {
   uid?: string;
 }
 
-export type CollectionName = 'patients' | 'procedures' | 'appointments';
+export type CollectionName = 'patients' | 'procedures' | 'appointments' | 'settings' | 'waitlist';
 
 export interface RecordChange {
   collection: CollectionName;

@@ -12,7 +12,7 @@ service cloud.firestore {
     }
 
     function knownCollection(name) {
-      return name in ['pacientes', 'procedimentos', 'agendamentos'];
+      return name in ['pacientes', 'procedimentos', 'agendamentos', 'configuracoes', 'espera'];
     }
 
     match /clinica/principal/{collectionName}/{recordId} {

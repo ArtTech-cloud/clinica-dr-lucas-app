@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { Icon, type IconName } from './icons';
-import { Sheet } from './ui';
+import { Sheet, useToast } from './ui';
 import { useStore } from '../lib/store';
+import { IS_DEMO } from '../lib/mode';
+import { exportBackup } from '../lib/backup';
+import { StatusBanner } from './StatusBanner';
 
 const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: '/', label: 'Início', icon: 'home', end: true },
@@ -15,9 +18,21 @@ const NAV: { to: string; label: string; icon: IconName; end?: boolean }[] = [
  * e barra de abas na parte inferior no celular.
  */
 export function AppShell() {
-  const { session, logout, resetDemo } = useStore();
+  const { session, logout, resetDemo, data } = useStore();
   const navigate = useNavigate();
+  const toast = useToast();
   const [newOpen, setNewOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+
+  async function handleExport() {
+    try {
+      const result = await exportBackup(data);
+      if (result === 'downloaded') toast('Cópia dos dados baixada.');
+      if (result === 'shared') toast('Cópia dos dados pronta.');
+    } catch {
+      toast('Não foi possível gerar a cópia.');
+    }
+  }
 
   function go(to: string) {
     setNewOpen(false);
@@ -56,18 +71,25 @@ export function AppShell() {
               <span>{session.email}</span>
             </div>
           )}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm side-reset"
-            onClick={() => {
-              if (window.confirm('Restaurar os dados de exemplo? Os dados cadastrados nesta demonstração serão substituídos.')) {
-                resetDemo();
-              }
-            }}
-          >
-            <Icon name="refresh" size={18} />
-            <span className="nav-label">Restaurar dados de exemplo</span>
-          </button>
+          {IS_DEMO ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm side-reset"
+              onClick={() => {
+                if (window.confirm('Restaurar os dados de exemplo? Os dados cadastrados nesta demonstração serão substituídos.')) {
+                  resetDemo();
+                }
+              }}
+            >
+              <Icon name="refresh" size={18} />
+              <span className="nav-label">Restaurar dados de exemplo</span>
+            </button>
+          ) : (
+            <button type="button" className="btn btn-ghost btn-sm side-reset" onClick={() => void handleExport()}>
+              <Icon name="upload" size={18} />
+              <span className="nav-label">Exportar cópia dos dados</span>
+            </button>
+          )}
           <button type="button" className="btn btn-ghost btn-sm side-logout" onClick={handleLogout}>
             <Icon name="logout" size={18} />
             <span className="nav-label">Sair</span>
@@ -78,9 +100,13 @@ export function AppShell() {
       <header className="topbar">
         <img src="apple-touch-icon.png" alt="" className="topbar-mark" />
         <span className="topbar-title">Clínica Dr. Lucas</span>
+        <button type="button" className="topbar-account" aria-label="Conta" onClick={() => setAccountOpen(true)}>
+          <Icon name="user" size={22} />
+        </button>
       </header>
 
       <main className="content">
+        <StatusBanner />
         <Outlet />
       </main>
 
@@ -96,6 +122,59 @@ export function AppShell() {
           <span>Novo</span>
         </button>
       </nav>
+
+      <Sheet open={accountOpen} onClose={() => setAccountOpen(false)} title="Conta" subtitle={session?.email}>
+        <div className="new-menu">
+          {!IS_DEMO && (
+            <button
+              type="button"
+              className="new-option"
+              onClick={() => {
+                setAccountOpen(false);
+                void handleExport();
+              }}
+            >
+              <Icon name="upload" size={22} />
+              <span>
+                <strong>Exportar cópia dos dados</strong>
+                <small>Arquivo com pacientes, atendimentos e agenda, para guardar em Arquivos</small>
+              </span>
+            </button>
+          )}
+          {IS_DEMO && (
+            <button
+              type="button"
+              className="new-option"
+              onClick={() => {
+                if (window.confirm('Restaurar os dados de exemplo? Os dados cadastrados nesta demonstração serão substituídos.')) {
+                  resetDemo();
+                  setAccountOpen(false);
+                }
+              }}
+            >
+              <Icon name="refresh" size={22} />
+              <span>
+                <strong>Restaurar dados de exemplo</strong>
+                <small>Volta a demonstração ao começo</small>
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="new-option"
+            onClick={() => {
+              setAccountOpen(false);
+              handleLogout();
+            }}
+          >
+            <Icon name="logout" size={22} />
+            <span>
+              <strong>Sair</strong>
+              <small>Encerra a sessão neste aparelho</small>
+            </span>
+          </button>
+        </div>
+      </Sheet>
 
       <Sheet open={newOpen} onClose={() => setNewOpen(false)} title="Novo">
         <div className="new-menu">

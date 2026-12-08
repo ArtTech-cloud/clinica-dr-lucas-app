@@ -1,28 +1,42 @@
 import type { StoreData } from './types';
+import { FIREBASE_CONFIG } from './firebase-config';
+import { createFirebaseAdapter } from './cloud-firebase';
 
 /**
- * Ponto único de ligação com a nuvem.
- * Hoje o app funciona só no aparelho ("local"). Quando a nuvem for contratada, basta escrever
- * outro adaptador com estas mesmas funções e trocá-lo em "cloud" abaixo; as telas não mudam.
+ * Ponto único de ligação com a nuvem. As telas não sabem qual adaptador está em uso.
+ * - "local": sem nuvem, tudo fica no aparelho (demonstração).
+ * - "remote": Firebase em São Paulo, com login real e os dados sincronizados entre iPad e iPhone.
  */
 export interface CloudSession {
   email: string;
-  /** Token da nuvem, quando houver. */
-  token?: string;
+  uid?: string;
+}
+
+export type CollectionName = 'patients' | 'procedures' | 'appointments';
+
+export interface RecordChange {
+  collection: CollectionName;
+  id: string;
+  value: object;
 }
 
 export interface CloudAdapter {
-  /** "local" = sem nuvem: dados e fotos ficam só no aparelho. */
   kind: 'local' | 'remote';
   /** Confere e-mail e senha. Devolve a sessão ou lança um erro com a mensagem para o Dr. Lucas. */
   signIn(email: string, password: string): Promise<CloudSession>;
   signOut(): Promise<void>;
+  /** Envia o e-mail de troca de senha. */
+  resetPassword(email: string): Promise<void>;
+  /** Avisa quando a sessão muda (login, saída, sessão expirada). Só no modo "remote". */
+  onSession(listener: (session: CloudSession | null) => void): () => void;
+  /** Recebe os dados da clínica e cada alteração feita em qualquer aparelho. */
+  subscribe(listener: (data: StoreData) => void, onError: (message: string) => void): () => void;
+  /** Grava os registros novos ou alterados. Nunca apaga (RNF05). */
+  saveRecords(changes: RecordChange[]): Promise<void>;
   /** Envia uma foto e devolve o endereço dela na nuvem. */
   uploadPhoto(id: string, blob: Blob): Promise<string>;
-  /** Cópia de segurança dos dados (sem as fotos, que vão pela fila). */
-  pushData(data: StoreData): Promise<void>;
-  /** Dados mais recentes da nuvem, para um aparelho novo ou depois de reinstalar o app. */
-  pullData(): Promise<StoreData | null>;
+  /** Endereço de uma foto enviada por outro aparelho. */
+  photoUrl(id: string): Promise<string>;
 }
 
 /**
@@ -40,13 +54,22 @@ const localAdapter: CloudAdapter = {
     return { email };
   },
   async signOut() {},
+  async resetPassword() {
+    throw new Error('Na demonstração não há troca de senha.');
+  },
+  onSession() {
+    return () => {};
+  },
+  subscribe() {
+    return () => {};
+  },
+  async saveRecords() {},
   async uploadPhoto() {
     throw new Error('Sem nuvem configurada.');
   },
-  async pushData() {},
-  async pullData() {
-    return null;
+  async photoUrl() {
+    return '';
   },
 };
 
-export const cloud: CloudAdapter = localAdapter;
+export const cloud: CloudAdapter = FIREBASE_CONFIG ? createFirebaseAdapter(FIREBASE_CONFIG) : localAdapter;

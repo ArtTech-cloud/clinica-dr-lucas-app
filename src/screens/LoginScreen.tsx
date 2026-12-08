@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Button, Field } from '../components/ui';
 import { useStore } from '../lib/store';
+import { cloud } from '../lib/cloud';
+import { IS_DEMO } from '../lib/mode';
 
 export default function LoginScreen() {
   const { session, login } = useStore();
@@ -10,6 +12,7 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [info, setInfo] = useState('');
 
   if (session) return <Navigate to="/" replace />;
 
@@ -20,6 +23,8 @@ export default function LoginScreen() {
       return;
     }
     // A conferência da senha fica no adaptador da nuvem (lib/cloud.ts).
+    setError('');
+    setInfo('');
     setBusy(true);
     try {
       await login(email.trim().toLowerCase(), password);
@@ -28,6 +33,21 @@ export default function LoginScreen() {
       setError(failure instanceof Error ? failure.message : 'Não foi possível entrar.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function forgot() {
+    setError('');
+    setInfo('');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
+      setError('Digite o seu e-mail acima para receber o link de troca de senha.');
+      return;
+    }
+    try {
+      await cloud.resetPassword(email.trim().toLowerCase());
+      setInfo('Se o e-mail estiver cadastrado, você vai receber um link para criar uma nova senha.');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Não foi possível enviar o e-mail.');
     }
   }
 
@@ -64,15 +84,27 @@ export default function LoginScreen() {
               {error}
             </p>
           )}
+          {info && (
+            <p className="login-info" role="status">
+              {info}
+            </p>
+          )}
           <Button type="submit" size="lg" full disabled={busy}>
             {busy ? 'Entrando…' : 'Entrar'}
           </Button>
         </form>
-        <p className="login-note">
-          {import.meta.env.VITE_DEMO_KEY
-            ? 'Demonstração: os dados exibidos são fictícios e ficam apenas neste aparelho. Use o seu e-mail e a senha enviada pelo Arthur.'
-            : 'Versão de demonstração: os dados exibidos são fictícios. Entre com qualquer e-mail e uma senha de pelo menos 4 caracteres.'}
-        </p>
+        {cloud.kind === 'remote' && (
+          <button type="button" className="login-link" onClick={() => void forgot()}>
+            Esqueci minha senha
+          </button>
+        )}
+        {IS_DEMO && (
+          <p className="login-note">
+            {import.meta.env.VITE_DEMO_KEY
+              ? 'Demonstração: os dados exibidos são fictícios e ficam apenas neste aparelho. Use o seu e-mail e a senha enviada pelo Arthur.'
+              : 'Versão de demonstração: os dados exibidos são fictícios. Entre com qualquer e-mail e uma senha de pelo menos 4 caracteres.'}
+          </p>
+        )}
       </section>
     </main>
   );

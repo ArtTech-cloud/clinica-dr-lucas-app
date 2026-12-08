@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { idbDelete, idbGet, idbGetAll, idbPut } from './db';
 import { uid } from './procedures';
+import { cloud } from './cloud';
 import { fileToBlob, fileToDataUrl } from './photos';
 
 /**
@@ -82,7 +83,13 @@ async function resolveUrl(src: string): Promise<string> {
   const cached = urlCache.get(src);
   if (cached) return cached;
   const photo = await getStoredPhoto(src);
-  if (!photo) return '';
+  if (!photo) {
+    // Foto tirada em outro aparelho: vem da nuvem.
+    if (cloud.kind === 'local') return '';
+    const remote = await cloud.photoUrl(idOf(src));
+    urlCache.set(src, remote);
+    return remote;
+  }
   const url = photo.blob ? URL.createObjectURL(photo.blob) : (photo.remoteUrl ?? '');
   urlCache.set(src, url);
   return url;

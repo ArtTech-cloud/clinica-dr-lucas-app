@@ -1,0 +1,25 @@
+rules_version = '2';
+
+// Regras das fotos dos pacientes (Storage).
+// Só a conta do Dr. Lucas vê e envia fotos. Fotos não podem ser apagadas.
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Troque UID_DO_DR_LUCAS pelo mesmo UID usado em firestore.rules.
+    function isClinic() {
+      return request.auth != null && request.auth.uid in ['UID_DO_DR_LUCAS'];
+    }
+
+    match /clinica/principal/fotos/{fileName} {
+      allow read: if isClinic();
+      // Reenviar a mesma foto (depois de uma queda de internet) substitui o arquivo pelo mesmo conteúdo.
+      allow create, update: if isClinic()
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

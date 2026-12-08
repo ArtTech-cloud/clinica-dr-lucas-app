@@ -1,0 +1,31 @@
+rules_version = '2';
+
+// Regras do banco da clínica (Firestore).
+// Só a conta do Dr. Lucas lê e grava. Nenhum registro pode ser apagado (RNF05):
+// registros incorretos são marcados como inativos pelo próprio app.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Troque UID_DO_DR_LUCAS pelo UID que aparece em Authentication > Users.
+    // Para dar acesso a outra pessoa no futuro (por exemplo, uma secretária), acrescente o UID dela na lista.
+    function isClinic() {
+      return request.auth != null && request.auth.uid in ['UID_DO_DR_LUCAS'];
+    }
+
+    function knownCollection(name) {
+      return name in ['pacientes', 'procedimentos', 'agendamentos'];
+    }
+
+    match /clinica/principal/{collectionName}/{recordId} {
+      allow read: if isClinic() && knownCollection(collectionName);
+      allow create, update: if isClinic()
+        && knownCollection(collectionName)
+        && request.resource.data.id == recordId;
+      allow delete: if false;
+    }
+
+    // Qualquer outro caminho fica fechado.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

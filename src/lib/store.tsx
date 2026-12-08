@@ -5,6 +5,7 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
   useState,
   type Dispatch,
   type ReactNode,
@@ -13,7 +14,8 @@ import type { Anamnese, Appointment, AppointmentStatus, Patient, PaymentMethod, 
 import { createDemoData } from './demo-data';
 import { idbGet, idbPut } from './db';
 import { importDataUrl } from './photoStore';
-import { cloud } from './cloud';
+import { cloud, type CollectionName, type RecordChange } from './cloud';
+import { IS_DEMO } from './mode';
 
 const DATA_KEY = 'clinica-dr-lucas:data:v1';
 const SESSION_KEY = 'clinica-dr-lucas:session:v1';
@@ -225,7 +227,7 @@ async function extractEmbeddedPhotos(data: StoreData): Promise<StoreData> {
 async function loadData(): Promise<StoreData> {
   const [local, idb] = await Promise.all([loadLocal(), loadIdb()]);
   const newest = !idb ? local : !local ? idb : local.savedAt > idb.savedAt ? local : idb;
-  if (!newest) return createDemoData();
+  if (!newest) return IS_DEMO ? createDemoData() : emptyData();
   return extractEmbeddedPhotos(migrate(newest.data));
 }
 
@@ -239,9 +241,6 @@ function saveData(data: StoreData) {
   }
   void idbPut('kv', saved, 'data').catch(() => {
     // Sem IndexedDB: fica a cópia do localStorage.
-  });
-  void cloud.pushData(data).catch(() => {
-    // Sem internet: a próxima alteração envia de novo.
   });
 }
 
@@ -262,23 +261,41 @@ interface StoreValue {
   data: StoreData;
   dispatch: Dispatch<Action>;
   session: Session | null;
-  /** Confere e-mail e senha (hoje no aparelho; depois, na nuvem) e abre a sessão. */
+  /** Confere e-mail e senha (no aparelho na demonstração; na nuvem em produção) e abre a sessão. */
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
   resetDemo: () => void;
+  /** Erro ao carregar os dados da nuvem, para mostrar ao Dr. Lucas. */
+  syncError: string;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
 
-/**
- * Estado único da aplicação.
- * Os dados ficam no próprio aparelho (IndexedDB, com cópia no localStorage) e as fotos num banco à parte.
- * A nuvem entra pelo adaptador de lib/cloud.ts, sem mudar as telas.
- */
+export const emptyData = (): StoreData => ({ patients: [], procedures: [], appointments: [] });
+
+/** JSON com as chaves em ordem, para comparar um registro do aparelho com a versão da nuvem. */
+function stableJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))
+      : v,
+  );
+}
+
+const COLLECTIONS: CollectionName[] = ['patients', 'procedures', 'appointments'];
+
 export function AppProviders({ children }: { children: ReactNode }) {
+  return cloud.kind === 'remote' ? <RemoteProvider>{children}</RemoteProvider> : <LocalProvider>{children}</LocalProvider>;
+}
+
+/**
+ * Demonstração: os dados ficam no próprio aparelho (IndexedDB, com cópia no localStorage)
+ * e as fotos num banco à parte.
+ */
+function LocalProvider({ children }: { children: ReactNode }) {
   const [data, dispatch] = useReducer(reducer, undefined, () => {
     const local = loadLocal();
-    return local ? migrate(local.data) : createDemoData();
+    return local ? migrate(local.data) : IS_DEMO ? createDemoData() : emptyData();
   });
   const [ready, setReady] = useState(false);
   const [session, setSession] = useState<Session | null>(loadSession);
@@ -318,14 +335,107 @@ export function AppProviders({ children }: { children: ReactNode }) {
     void cloud.signOut();
     setSession(null);
   }, []);
-  const resetDemo = useCallback(() => dispatch({ type: 'RESET' }), []);
+  const resetDemo = useCallback(() => {
+    if (IS_DEMO) dispatch({ type: 'RESET' });
+  }, []);
 
   const value = useMemo<StoreValue>(
-    () => ({ data, dispatch, session, login, logout, resetDemo }),
+    () => ({ data, dispatch, session, login, logout, resetDemo, syncError: '' }),
     [data, session, login, logout, resetDemo],
   );
 
   if (!ready) return <div className="boot" aria-busy="true" />;
+
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+}
+
+/**
+ * Produção: login real e dados no Firebase (São Paulo), sincronizados entre o iPad e o iPhone.
+ * Cada alteração grava só os registros que mudaram; nada é apagado (RNF05).
+ */
+function RemoteProvider({ children }: { children: ReactNode }) {
+  const [data, setData] = useState<StoreData>(emptyData);
+  const dataRef = useRef(data);
+  /** Última versão conhecida de cada registro na nuvem, para enviar só o que mudou. */
+  const known = useRef(new Map<string, string>());
+  const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [dataReady, setDataReady] = useState(false);
+  const [syncError, setSyncError] = useState('');
+
+  useEffect(() => {
+    void navigator.storage?.persist?.().catch(() => false);
+    return cloud.onSession((next) => {
+      setSession(next ? { email: next.email } : null);
+      setAuthReady(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!session) {
+      known.current.clear();
+      dataRef.current = emptyData();
+      setData(dataRef.current);
+      setDataReady(false);
+      return;
+    }
+    return cloud.subscribe(
+      (remote) => {
+        const migrated = migrate(remote);
+        for (const name of COLLECTIONS) {
+          for (const item of migrated[name]) known.current.set(`${name}/${item.id}`, stableJson(item));
+        }
+        dataRef.current = migrated;
+        setData(migrated);
+        setDataReady(true);
+        setSyncError('');
+      },
+      (message) => {
+        setSyncError(message);
+        setDataReady(true);
+      },
+    );
+  }, [session]);
+
+  const dispatch = useCallback<Dispatch<Action>>((action) => {
+    if (action.type === 'RESET' || action.type === 'LOAD') return;
+    const next = reducer(dataRef.current, action);
+    if (next === dataRef.current) return;
+    const changes: RecordChange[] = [];
+    for (const name of COLLECTIONS) {
+      for (const item of next[name]) {
+        const key = `${name}/${item.id}`;
+        const json = stableJson(item);
+        if (known.current.get(key) === json) continue;
+        known.current.set(key, json);
+        changes.push({ collection: name, id: item.id, value: JSON.parse(json) as object });
+      }
+    }
+    dataRef.current = next;
+    setData(next);
+    void cloud.saveRecords(changes).catch(() => {
+      setSyncError('Uma alteração não foi salva na nuvem. Confira a internet e tente de novo.');
+      // Esquece a versão enviada para que a próxima alteração tente de novo.
+      for (const change of changes) known.current.delete(`${change.collection}/${change.id}`);
+    });
+  }, []);
+
+  const login = useCallback(async (email: string, password: string) => {
+    const result = await cloud.signIn(email, password);
+    setSession({ email: result.email });
+  }, []);
+  const logout = useCallback(() => {
+    void cloud.signOut();
+    setSession(null);
+  }, []);
+  const resetDemo = useCallback(() => {}, []);
+
+  const value = useMemo<StoreValue>(
+    () => ({ data, dispatch, session, login, logout, resetDemo, syncError }),
+    [data, dispatch, session, login, logout, resetDemo, syncError],
+  );
+
+  if (!authReady || (session && !dataReady)) return <div className="boot" aria-busy="true" />;
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

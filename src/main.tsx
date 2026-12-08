@@ -10,9 +10,15 @@ import './styles/components.css';
 import App from './App';
 import { AppProviders } from './lib/store';
 import { startPhotoQueue } from './lib/photoQueue';
+import { registerSW } from 'virtual:pwa-register';
 
 // Fila de envio das fotos: recomeça sozinha quando o app volta a ficar visível.
 startPhotoQueue();
+
+// Service worker: o app abre sem internet e se atualiza sozinho quando há versão nova.
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  registerSW({ immediate: true });
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

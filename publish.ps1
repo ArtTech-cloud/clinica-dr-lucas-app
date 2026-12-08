@@ -1,8 +1,10 @@
-# Publica a versao de demonstracao no GitHub Pages (branch gh-pages).
-# Uso: .\publish.ps1 -Key senha-de-acesso
-# A senha e gravada apenas no arquivo publicado; o codigo-fonte nao a contem.
+# Publica o app no GitHub Pages (branch gh-pages).
+# Demonstracao (dados ficticios, senha simples):  .\publish.ps1 -Key senha-de-acesso
+# Producao (login real e dados no Firebase):     .\publish.ps1 -Producao
+# Na demonstracao, a senha e gravada apenas no arquivo publicado; o codigo-fonte nao a contem.
 param(
-  [Parameter(Mandatory = $true)][string]$Key
+  [string]$Key,
+  [switch]$Producao
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,7 +13,21 @@ $repo = 'https://github.com/ArtTech-cloud/clinica-dr-lucas-app.git'
 $site = 'https://arttech-cloud.github.io/clinica-dr-lucas-app/'
 
 Set-Location $app
-$env:VITE_DEMO_KEY = $Key
+Remove-Item Env:VITE_DEMO_KEY -ErrorAction SilentlyContinue
+Remove-Item Env:VITE_APP_MODE -ErrorAction SilentlyContinue
+
+if ($Producao) {
+  # Sem a configuracao do Firebase, o app de producao guardaria os dados so no aparelho.
+  $config = Get-Content (Join-Path $app 'src\lib\firebase-config.ts') -Raw
+  if ($config -match 'PROJECT_CONFIG: FirebaseOptions \| null = null') {
+    throw 'Preencha a configuracao do Firebase em src\lib\firebase-config.ts antes de publicar em producao.'
+  }
+  $env:VITE_APP_MODE = 'producao'
+} else {
+  if (-not $Key) { throw 'Informe -Key senha-de-acesso para a demonstracao, ou -Producao.' }
+  $env:VITE_DEMO_KEY = $Key
+}
+
 pnpm build
 if ($LASTEXITCODE -ne 0) { throw 'Build falhou.' }
 

@@ -23,6 +23,8 @@ export const DEFAULT_SETTINGS: MessageSettings = {
   waitReply:
     'Olá, {nome}! Aqui é o Dr. Lucas. Obrigado por aguardar! Sobre {procedimento}: posso te passar os valores e os horários disponíveis. Qual dia e período ficam melhor para você?',
   contactLink: 'Olá, Dr. Lucas! Meu nome é ___ e tenho interesse em ___.',
+  // Criado no bit.ly pelo Arthur em 10/12/2026; leva ao wa.me com o número e o texto padrão acima.
+  shortLink: 'https://bit.ly/drlucas-whatsapp',
   updatedAt: '',
 };
 

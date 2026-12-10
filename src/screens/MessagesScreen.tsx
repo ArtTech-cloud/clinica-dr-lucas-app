@@ -85,7 +85,12 @@ export default function MessagesScreen() {
 
   const link = contactLink(settings);
   // Para a bio do Instagram: só o número, curto e limpo. A frase vai no link completo, para botões em que o endereço não aparece.
-  const bioLink = settings.shortLink?.trim() || (settings.clinicWhatsapp ? `wa.me/${normalizePhone(settings.clinicWhatsapp)}` : '');
+  // O bit.ly padrão só vale com o número e o texto padrão; se o Dr. Lucas mudar algum, volta ao wa.me até ele salvar outro link.
+  const defaultShortStale =
+    settings.shortLink === DEFAULT_SETTINGS.shortLink &&
+    (settings.contactLink !== DEFAULT_SETTINGS.contactLink || normalizePhone(settings.clinicWhatsapp) !== DEFAULT_SETTINGS.clinicWhatsapp);
+  const shortLink = defaultShortStale ? '' : settings.shortLink?.trim();
+  const bioLink = shortLink || (settings.clinicWhatsapp ? `wa.me/${normalizePhone(settings.clinicWhatsapp)}` : '');
   const bioHref = /^https?:\/\//.test(bioLink) ? bioLink : `https://${bioLink}`;
   const [shortOpen, setShortOpen] = useState(false);
 
@@ -220,7 +225,7 @@ export default function MessagesScreen() {
               <div className="msg-body">
                 <div className="msg-number">{fmtPhone(settings.clinicWhatsapp)}</div>
                 <p className="small muted msg-lead">
-                  {settings.shortLink ? 'Link para a bio do Instagram, já com a mensagem escrita:' : 'Link para a bio do Instagram:'}
+                  {shortLink ? 'Link para a bio do Instagram, já com a mensagem escrita:' : 'Link para a bio do Instagram:'}
                 </p>
                 <div className="msg-number msg-bio">{bioLink.replace(/^https?:\/\//, '')}</div>
                 <div className="msg-actions">
@@ -228,7 +233,7 @@ export default function MessagesScreen() {
                     Copiar link da bio
                   </Button>
                   <Button variant="secondary" onClick={() => setShortOpen(true)}>
-                    {settings.shortLink ? 'Trocar link curto' : 'Usar link do bit.ly'}
+                    {shortLink ? 'Trocar link curto' : 'Usar link do bit.ly'}
                   </Button>
                 </div>
                 <p className="small muted msg-lead msg-gap">

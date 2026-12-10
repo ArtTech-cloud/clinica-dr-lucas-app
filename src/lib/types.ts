@@ -207,7 +207,7 @@ export interface MessageSettings {
   birthdayDay: string;
   /** Aniversário, no começo do mês (antes do dia). */
   birthdayMonth: string;
-  /** Mensagem de ausência para o WhatsApp Business nos períodos de muita procura. */
+  /** Mensagem de espera para colar na conversa nos períodos de muita procura (WhatsApp comum, sem resposta automática). */
   waitAway: string;
   /** Resposta a quem está na lista de espera, quando o Dr. Lucas consegue atender. */
   waitReply: string;
@@ -225,6 +225,8 @@ export interface WaitlistEntry {
   whatsapp: string;
   /** Procedimento desejado, como a pessoa contou. */
   procedure: string;
+  /** Mensagem recebida, colada do WhatsApp. */
+  message?: string;
   notes: string;
   status: WaitlistStatus;
   /** Quando a resposta foi aberta no WhatsApp. */

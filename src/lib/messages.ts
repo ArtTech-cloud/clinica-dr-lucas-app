@@ -3,8 +3,8 @@ import { waLink } from './dates';
 
 /**
  * Mensagens prontas para o WhatsApp. Nada é enviado sozinho: o app abre a conversa no WhatsApp do aparelho
- * com o texto já escrito, e o Dr. Lucas confere e toca em enviar. A resposta automática para quem chega
- * é a "mensagem de ausência" do WhatsApp Business (grátis); a API paga da Meta fica para a Fase 2 (RF09).
+ * com o texto já escrito, e o Dr. Lucas confere e toca em enviar. O Dr. Lucas usa o WhatsApp comum, que não responde
+ * sozinho nem deixa o app ler as conversas: ele cola a mensagem recebida na lista de espera. O bot (API da Meta) fica para a Fase 2 (RF09).
  *
  * Nos modelos, {nome} vira o primeiro nome da pessoa e {procedimento} o procedimento desejado.
  */
@@ -98,4 +98,27 @@ export async function copyText(text: string): Promise<boolean> {
       return false;
     }
   }
+}
+
+export interface ParsedMessage {
+  name: string;
+  procedure: string;
+  whatsapp: string;
+}
+
+/**
+ * Lê uma mensagem recebida colada pelo Dr. Lucas, como a do link de contato:
+ * "Olá, Dr. Lucas! Meu nome é Ana Souza e tenho interesse em botox." Campos não encontrados voltam vazios.
+ */
+export function parseIncoming(text: string): ParsedMessage {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  const cut = (value: string) => value.replace(/[.!?;,]+$/, '').trim();
+  const name =
+    clean.match(/(?:meu nome (?:é|e)|me chamo|aqui (?:é|e) (?:a|o)?)\s+([^.,!?\n]+?)(?=\s+e\s+(?:tenho|gostaria|quero|queria)|\s*[.,!?]|$)/i)?.[1] ?? '';
+  const procedure =
+    clean.match(/(?:interesse (?:em|no|na|nos|nas)|gostaria de (?:fazer|saber (?:sobre|do valor d[eoa]))|quero fazer|queria fazer|valor d[oa]s?)\s+([^.!?\n]+)/i)?.[1] ?? '';
+  const phone = clean.match(/(?:\+?55\s*)?\(?\d{2}\)?\s*9?\s*\d{4}[\s-]?\d{4}/)?.[0] ?? '';
+  const ignore = (value: string) => (/^_+$/.test(value.trim()) ? '' : value);
+  const proc = ignore(cut(procedure));
+  return { name: ignore(cut(name)), procedure: proc.charAt(0).toUpperCase() + proc.slice(1), whatsapp: phone && isValidPhone(phone) ? fmtPhone(phone) : '' };
 }

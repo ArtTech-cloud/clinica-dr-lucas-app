@@ -14,6 +14,7 @@ import {
   isValidPhone,
   messageSettings,
   normalizePhone,
+  parseIncoming,
   waitReplyMessage,
 } from '../lib/messages';
 import type { MessageSettings, Patient, WaitlistEntry, WaitlistStatus } from '../lib/types';
@@ -27,7 +28,7 @@ const TEMPLATES: { key: TemplateKey; title: string; hint: string }[] = [
 ];
 
 const TEMPLATE_TITLES: Record<TemplateKey, string> = {
-  waitAway: 'Mensagem de ausência',
+  waitAway: 'Mensagem de espera',
   waitReply: 'Resposta da lista de espera',
   birthdayDay: 'Aniversário, no dia',
   birthdayMonth: 'Aniversário, no mês',
@@ -47,8 +48,8 @@ function ago(iso: string): string {
 }
 
 /**
- * Mensagens prontas do WhatsApp: lista de espera dos períodos de muita procura, mensagem de ausência
- * para o WhatsApp Business, modelos de aniversário e o link de contato com o número do Dr. Lucas.
+ * Mensagens prontas do WhatsApp (conta comum): lista de espera dos períodos de muita procura, mensagem de espera
+ * para colar na conversa, modelos de aniversário e o link de contato com o número do Dr. Lucas.
  */
 export default function MessagesScreen() {
   const { data, dispatch } = useStore();
@@ -135,7 +136,7 @@ export default function MessagesScreen() {
               <EmptyState
                 icon="chat"
                 title="Ninguém aguardando resposta"
-                text="Nas semanas de muita procura, anote aqui quem respondeu à mensagem de ausência com o nome e o procedimento."
+                text="Quando chegar mensagem de cliente que você não consegue responder na hora, copie a mensagem no WhatsApp e cole aqui em Anotar na espera."
                 action={
                   <Button variant="secondary" icon="plus" onClick={() => setAdding(true)}>
                     Anotar na espera
@@ -151,38 +152,35 @@ export default function MessagesScreen() {
         <div className="stack">
           <Card>
             <div className="card-head">
-              <h2 className="card-title">Mensagem de ausência</h2>
+              <h2 className="card-title">Mensagem de espera</h2>
               <button type="button" className="link" onClick={() => setEditing('waitAway')}>
                 Editar
               </button>
             </div>
             <div className="msg-body">
               <p className="small muted msg-lead">
-                Responde na hora quem escreve quando você não consegue atender, já pedindo o nome e o procedimento.
+                Para quem escreve quando você não consegue atender. Já pede o nome e o procedimento, para você anotar na lista de espera.
               </p>
               <div className="msg-preview">{settings.waitAway}</div>
               <div className="msg-actions">
-                <Button icon="clipboard" onClick={() => void copy(settings.waitAway, 'Mensagem copiada. Agora cole no WhatsApp Business.')}>
+                <Button icon="clipboard" onClick={() => void copy(settings.waitAway, 'Mensagem copiada. Agora cole na conversa do WhatsApp.')}>
                   Copiar mensagem
                 </Button>
               </div>
               <details className="msg-howto">
-                <summary>Como ligar no WhatsApp Business</summary>
+                <summary>Atalho no teclado do iPhone e do iPad</summary>
+                <p className="small muted">
+                  O WhatsApp comum não responde sozinho. Com este atalho, você digita uma palavra e a mensagem inteira aparece.
+                </p>
                 <ol>
-                  <li>Abra o WhatsApp Business e toque em Configurações (no iPhone) ou em Mais opções (no Android).</li>
-                  <li>Entre em Ferramentas comerciais e depois em Mensagem de ausência.</li>
-                  <li>Ative "Enviar mensagem de ausência", apague o texto que vem pronto e cole a mensagem copiada.</li>
-                  <li>
-                    Em Programar, escolha "Sempre enviar" durante a promoção, ou "Programação personalizada" com o começo e o fim da semana.
-                  </li>
-                  <li>
-                    Em Destinatários, escolha "Todos que não estão nos contatos", para família e amigos salvos não receberem a mensagem.
-                    Desligue quando a procura voltar ao normal.
-                  </li>
+                  <li>Toque em Copiar mensagem, acima.</li>
+                  <li>Abra Ajustes, depois Geral, Teclado e Substituição de Texto, e toque em +.</li>
+                  <li>Em Frase, cole a mensagem. Em Atalho, escreva espera1 e toque em Salvar.</li>
+                  <li>Na conversa do WhatsApp, digite espera1 e toque em espaço: a mensagem aparece pronta para enviar.</li>
+                  <li>Quando a pessoa responder com o nome e o procedimento, toque e segure a mensagem dela, Copiar, e cole em Anotar na espera.</li>
                 </ol>
                 <p className="small muted">
-                  A mensagem de ausência é do próprio WhatsApp Business e não tem custo. O app não lê as conversas: quem responder com o
-                  nome e o procedimento você anota na lista de espera.
+                  O atalho vale nos aparelhos com o mesmo Apple ID. Se você mudar o texto aqui, refaça o atalho.
                 </p>
               </details>
             </div>
@@ -329,6 +327,7 @@ function WaitlistRow({ entry, settings }: { entry: WaitlistEntry; settings: Mess
             .filter(Boolean)
             .join(' · ')}
         </div>
+        {entry.message && <div className="row-sub waitlist-message">“{entry.message}”</div>}
         {entry.notes && <div className="row-sub waitlist-notes">{entry.notes}</div>}
         {entry.status === 'replied' && entry.repliedAt && <div className="row-sub">Respondida {ago(entry.repliedAt)}</div>}
         <div className="waitlist-actions">
@@ -370,9 +369,9 @@ function WaitlistRow({ entry, settings }: { entry: WaitlistEntry; settings: Mess
   );
 }
 
-const EMPTY_ENTRY = { name: '', whatsapp: '', procedure: '', notes: '' };
+const EMPTY_ENTRY = { message: '', name: '', whatsapp: '', procedure: '', notes: '' };
 
-/** Anotar quem respondeu à mensagem de ausência. */
+/** Anotar quem escreveu no WhatsApp: colando a mensagem recebida, o nome, o procedimento e o número são preenchidos. */
 function WaitlistSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { dispatch } = useStore();
   const toast = useToast();
@@ -386,6 +385,28 @@ function WaitlistSheet({ open, onClose }: { open: boolean; onClose: () => void }
       setError('');
     }
   }, [open]);
+
+  /** Ao colar a mensagem, preenche o que ela traz sem apagar o que já foi digitado. */
+  function setMessage(message: string) {
+    const found = parseIncoming(message);
+    setForm((current) => ({
+      ...current,
+      message,
+      name: current.name || found.name,
+      procedure: current.procedure || found.procedure,
+      whatsapp: current.whatsapp || found.whatsapp,
+    }));
+  }
+
+  async function pasteMessage() {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text.trim()) setMessage(text);
+      else toast('Nada copiado. No WhatsApp, toque e segure a mensagem e escolha Copiar.');
+    } catch {
+      toast('Toque no campo da mensagem e escolha Colar.');
+    }
+  }
 
   function save() {
     if (!form.name.trim()) {
@@ -403,6 +424,7 @@ function WaitlistSheet({ open, onClose }: { open: boolean; onClose: () => void }
         name: form.name.trim(),
         whatsapp: form.whatsapp.trim(),
         procedure: form.procedure.trim(),
+        message: form.message.trim() || undefined,
         notes: form.notes.trim(),
         status: 'waiting',
         createdAt: new Date().toISOString(),
@@ -417,7 +439,7 @@ function WaitlistSheet({ open, onClose }: { open: boolean; onClose: () => void }
       open={open}
       onClose={onClose}
       title="Anotar na lista de espera"
-      subtitle="Dados que a pessoa mandou em resposta à mensagem de ausência"
+      subtitle="Cole a mensagem recebida no WhatsApp ou preencha à mão"
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
@@ -428,6 +450,23 @@ function WaitlistSheet({ open, onClose }: { open: boolean; onClose: () => void }
       }
     >
       <div className="form">
+        <Field
+          label="Mensagem recebida"
+          hint="No WhatsApp, toque e segure a mensagem e escolha Copiar. Pela frase do link, o nome e o procedimento já vêm preenchidos."
+        >
+          <textarea
+            className="textarea"
+            rows={3}
+            value={form.message}
+            onChange={(e) => setMessage(e.target.value)}
+            placeholder="Olá, Dr. Lucas! Meu nome é ... e tenho interesse em ..."
+          />
+        </Field>
+        <div>
+          <Button size="sm" variant="secondary" icon="clipboard" onClick={() => void pasteMessage()}>
+            Colar mensagem copiada
+          </Button>
+        </div>
         <Field label="Nome">
           <input
             className="input"
@@ -437,7 +476,7 @@ function WaitlistSheet({ open, onClose }: { open: boolean; onClose: () => void }
             autoComplete="off"
           />
         </Field>
-        <Field label="WhatsApp" hint="Para abrir a conversa com a resposta pronta.">
+        <Field label="WhatsApp" hint="O número aparece no alto da conversa de quem não está nos seus contatos.">
           <input
             className="input"
             type="tel"

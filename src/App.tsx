@@ -10,6 +10,9 @@ import MessagesScreen from './screens/MessagesScreen';
 import PatientScreen from './screens/PatientScreen';
 import PatientsScreen from './screens/PatientsScreen';
 import ProcedureFormScreen from './screens/ProcedureFormScreen';
+import InstallScreen from './screens/InstallScreen';
+import { IS_DEMO } from './lib/mode';
+import { mustInstall } from './lib/standalone';
 
 /** Exige sessão iniciada; com "shell", envolve a tela no menu e na estrutura do app. */
 function Protected({ shell = false }: { shell?: boolean }) {
@@ -19,6 +22,8 @@ function Protected({ shell = false }: { shell?: boolean }) {
 }
 
 export default function App() {
+  // Em produção, no iPad e no iPhone, só pelo app instalado. No computador, pelo navegador.
+  if (!IS_DEMO && mustInstall()) return <InstallScreen />;
   return (
     <ToastProvider>
       <Routes>

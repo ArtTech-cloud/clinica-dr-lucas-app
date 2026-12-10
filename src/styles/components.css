@@ -3126,3 +3126,11 @@ button.link {
   overflow: hidden;
   color: var(--text-2);
 }
+
+.msg-bio {
+  font-size: 18px;
+}
+
+.msg-gap {
+  margin-top: 18px;
+}

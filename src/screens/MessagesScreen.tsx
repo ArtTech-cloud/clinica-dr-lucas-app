@@ -84,6 +84,8 @@ export default function MessagesScreen() {
   }
 
   const link = contactLink(settings);
+  // Para a bio do Instagram: só o número, curto e limpo. A frase vai no link completo, para botões em que o endereço não aparece.
+  const bioLink = settings.clinicWhatsapp ? `wa.me/${normalizePhone(settings.clinicWhatsapp)}` : '';
 
   return (
     <>
@@ -215,17 +217,23 @@ export default function MessagesScreen() {
             {settings.clinicWhatsapp ? (
               <div className="msg-body">
                 <div className="msg-number">{fmtPhone(settings.clinicWhatsapp)}</div>
-                <p className="small muted msg-lead">
-                  Link de contato para a bio do Instagram e o botão do site. Quem toca nele já abre a conversa com você com esta mensagem
-                  escrita:
+                <p className="small muted msg-lead">Link para a bio do Instagram:</p>
+                <div className="msg-number msg-bio">{bioLink}</div>
+                <div className="msg-actions">
+                  <Button icon="clipboard" onClick={() => void copy(`https://${bioLink}`, 'Link da bio copiado.')}>
+                    Copiar link da bio
+                  </Button>
+                </div>
+                <p className="small muted msg-lead msg-gap">
+                  Para botões em que o endereço não aparece (site, link nos stories), use o link com a mensagem já escrita. A cliente
+                  já manda o nome e o procedimento:
                 </p>
                 <div className="msg-preview msg-preview-sm">{settings.contactLink}</div>
-                <div className="msg-link">{link}</div>
                 <div className="msg-actions">
-                  <Button icon="clipboard" onClick={() => void copy(link, 'Link copiado.')}>
-                    Copiar link
+                  <Button variant="secondary" icon="clipboard" onClick={() => void copy(link, 'Link com mensagem copiado.')}>
+                    Copiar link com mensagem
                   </Button>
-                  <Button variant="secondary" onClick={() => setEditing('contactLink')}>
+                  <Button variant="ghost" onClick={() => setEditing('contactLink')}>
                     Editar texto
                   </Button>
                 </div>

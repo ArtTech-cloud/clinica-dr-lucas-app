@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Field, Sheet, useToast } from '../components/ui';
 import { useStore } from '../lib/store';
 import { Icon } from '../components/icons';
 import { fmtSavedAt, useDraft } from '../lib/drafts';
+import { cepDigits, lookupCep, maskCep, maskCpf, maskPhone } from '../lib/cep';
 import { MARITAL_LABELS, uid } from '../lib/procedures';
 import type { ImageAuthorization, MaritalStatus, Patient } from '../lib/types';
 
@@ -38,6 +39,17 @@ interface PatientSheetProps {
 }
 
 type Form = typeof EMPTY;
+
+type CepStatus = 'idle' | 'loading' | 'found' | 'general' | 'not-found' | 'offline';
+
+const CEP_HINTS: Record<CepStatus, string> = {
+  idle: 'Digite o CEP para preencher rua, setor, cidade e estado.',
+  loading: 'Buscando endereço...',
+  found: 'Endereço preenchido. Confira e informe o número.',
+  general: 'CEP geral da cidade: informe rua e setor.',
+  'not-found': 'CEP não encontrado. Confira o número ou preencha o endereço à mão.',
+  offline: 'Sem conexão para buscar o CEP. Preencha o endereço à mão.',
+};
 
 /** Cadastro com os dados básicos (RF01), usado também para lançar as fichas manuscritas. */
 export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
@@ -79,10 +91,60 @@ export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
     },
   );
   const [error, setError] = useState('');
+  const [cepStatus, setCepStatus] = useState<CepStatus>('idle');
+  const cepRequest = useRef<AbortController | null>(null);
+  const streetRef = useRef<HTMLInputElement>(null);
+  const numberRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (open) setError('');
+    if (open) {
+      setError('');
+      setCepStatus('idle');
+    }
+    return () => cepRequest.current?.abort();
   }, [open]);
+
+  /** Ao completar os 8 dígitos do CEP, busca e preenche rua, setor, cidade e estado. */
+  async function changeCep(value: string) {
+    const masked = maskCep(value);
+    const previous = cepDigits(form.cep);
+    set('cep', masked);
+    const digits = cepDigits(masked);
+    if (digits.length !== 8) {
+      cepRequest.current?.abort();
+      setCepStatus('idle');
+      return;
+    }
+    if (digits === previous) return;
+    cepRequest.current?.abort();
+    const controller = new AbortController();
+    cepRequest.current = controller;
+    setCepStatus('loading');
+    try {
+      const result = await lookupCep(digits, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!result.ok) {
+        setCepStatus(result.reason);
+        return;
+      }
+      const { street, district, city, state } = result.address;
+      // CEP geral de cidade pequena vem sem rua e setor: mantém o que já foi digitado, se for a mesma cidade.
+      setForm((current) => {
+        const sameCity = current.city.trim().toLowerCase() === city.toLowerCase();
+        return {
+          ...current,
+          street: street || (sameCity ? current.street : ''),
+          district: district || (sameCity ? current.district : ''),
+          city: city || current.city,
+          state: STATES.includes(state) ? state : current.state,
+        };
+      });
+      setCepStatus(street ? 'found' : 'general');
+      (street ? numberRef : streetRef).current?.focus();
+    } catch {
+      // Busca cancelada por um CEP novo ou pelo fechamento do cadastro.
+    }
+  }
 
   function save() {
     if (!form.name.trim()) {
@@ -162,7 +224,7 @@ export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
       <div className="form">
         <h3 className="sheet-section">Dados pessoais</h3>
         <Field label="Nome completo">
-          <input className="input" value={form.name} onChange={(event) => set('name', event.target.value)} placeholder="Nome do paciente" autoComplete="off" />
+          <input className="input" value={form.name} onChange={(event) => set('name', event.target.value)} placeholder="Nome do paciente" autoComplete="off" autoCapitalize="words" />
         </Field>
         <div className="form-grid">
           <Field label="Data de nascimento">
@@ -186,7 +248,7 @@ export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
         <h3 className="sheet-section">Documentos</h3>
         <div className="form-grid">
           <Field label="CPF">
-            <input className="input" type="tel" inputMode="numeric" value={form.cpf} onChange={(event) => set('cpf', event.target.value)} placeholder="000.000.000-00" autoComplete="off" />
+            <input className="input" type="tel" inputMode="numeric" value={form.cpf} onChange={(event) => set('cpf', maskCpf(event.target.value))} placeholder="000.000.000-00" autoComplete="off" />
           </Field>
           <Field label="RG">
             <input className="input" type="tel" value={form.rg} onChange={(event) => set('rg', event.target.value)} placeholder="Número do RG" autoComplete="off" />
@@ -196,10 +258,10 @@ export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
         <h3 className="sheet-section">Contato</h3>
         <div className="form-grid">
           <Field label="WhatsApp">
-            <input className="input" type="tel" inputMode="tel" value={form.whatsapp} onChange={(event) => set('whatsapp', event.target.value)} placeholder="(66) 99999-0000" autoComplete="off" />
+            <input className="input" type="tel" inputMode="tel" value={form.whatsapp} onChange={(event) => set('whatsapp', maskPhone(event.target.value))} placeholder="(66) 99999-0000" autoComplete="off" />
           </Field>
           <Field label="Outro telefone" hint="Opcional.">
-            <input className="input" type="tel" inputMode="tel" value={form.phone} onChange={(event) => set('phone', event.target.value)} placeholder="(66) 0000-0000" autoComplete="off" />
+            <input className="input" type="tel" inputMode="tel" value={form.phone} onChange={(event) => set('phone', maskPhone(event.target.value))} placeholder="(66) 0000-0000" autoComplete="off" />
           </Field>
         </div>
         <Field label="E-mail" hint="Opcional.">
@@ -207,21 +269,21 @@ export function PatientSheet({ open, onClose, patient }: PatientSheetProps) {
         </Field>
 
         <h3 className="sheet-section">Endereço residencial</h3>
-        <Field label="CEP">
-          <input className="input" type="tel" inputMode="numeric" value={form.cep} onChange={(event) => set('cep', event.target.value)} placeholder="00000-000" autoComplete="off" />
+        <Field label="CEP" hint={CEP_HINTS[cepStatus]}>
+          <input className="input" type="tel" inputMode="numeric" value={form.cep} onChange={(event) => void changeCep(event.target.value)} placeholder="00000-000" autoComplete="off" maxLength={9} />
         </Field>
         <div className="form-grid">
           <Field label="Rua ou avenida">
-            <input className="input" value={form.street} onChange={(event) => set('street', event.target.value)} placeholder="Nome da rua" autoComplete="off" />
+            <input ref={streetRef} className="input" value={form.street} onChange={(event) => set('street', event.target.value)} placeholder="Nome da rua" autoComplete="off" />
           </Field>
           <Field label="Número">
-            <input className="input" type="tel" inputMode="numeric" value={form.number} onChange={(event) => set('number', event.target.value)} placeholder="Número" autoComplete="off" />
+            <input ref={numberRef} className="input" type="tel" inputMode="numeric" value={form.number} onChange={(event) => set('number', event.target.value)} placeholder="Número" autoComplete="off" />
           </Field>
           <Field label="Complemento" hint="Opcional.">
             <input className="input" value={form.complement} onChange={(event) => set('complement', event.target.value)} placeholder="Casa, apartamento, bloco..." autoComplete="off" />
           </Field>
-          <Field label="Bairro">
-            <input className="input" value={form.district} onChange={(event) => set('district', event.target.value)} placeholder="Bairro" autoComplete="off" />
+          <Field label="Setor (bairro)">
+            <input className="input" value={form.district} onChange={(event) => set('district', event.target.value)} placeholder="Setor" autoComplete="off" />
           </Field>
           <Field label="Cidade">
             <input className="input" value={form.city} onChange={(event) => set('city', event.target.value)} placeholder="Cidade" autoComplete="off" />

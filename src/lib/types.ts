@@ -213,6 +213,8 @@ export interface MessageSettings {
   waitReply: string;
   /** Texto já escrito no link de contato (Instagram, site), para a cliente mandar nome e procedimento. */
   contactLink: string;
+  /** Link encurtado (por exemplo, bit.ly) que leva ao link com a mensagem, para a bio do Instagram. */
+  shortLink?: string;
   updatedAt: string;
 }
 

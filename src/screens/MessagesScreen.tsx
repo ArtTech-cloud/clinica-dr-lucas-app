@@ -85,7 +85,9 @@ export default function MessagesScreen() {
 
   const link = contactLink(settings);
   // Para a bio do Instagram: só o número, curto e limpo. A frase vai no link completo, para botões em que o endereço não aparece.
-  const bioLink = settings.clinicWhatsapp ? `wa.me/${normalizePhone(settings.clinicWhatsapp)}` : '';
+  const bioLink = settings.shortLink?.trim() || (settings.clinicWhatsapp ? `wa.me/${normalizePhone(settings.clinicWhatsapp)}` : '');
+  const bioHref = /^https?:\/\//.test(bioLink) ? bioLink : `https://${bioLink}`;
+  const [shortOpen, setShortOpen] = useState(false);
 
   return (
     <>
@@ -217,16 +219,20 @@ export default function MessagesScreen() {
             {settings.clinicWhatsapp ? (
               <div className="msg-body">
                 <div className="msg-number">{fmtPhone(settings.clinicWhatsapp)}</div>
-                <p className="small muted msg-lead">Link para a bio do Instagram:</p>
-                <div className="msg-number msg-bio">{bioLink}</div>
+                <p className="small muted msg-lead">
+                  {settings.shortLink ? 'Link para a bio do Instagram, já com a mensagem escrita:' : 'Link para a bio do Instagram:'}
+                </p>
+                <div className="msg-number msg-bio">{bioLink.replace(/^https?:\/\//, '')}</div>
                 <div className="msg-actions">
-                  <Button icon="clipboard" onClick={() => void copy(`https://${bioLink}`, 'Link da bio copiado.')}>
+                  <Button icon="clipboard" onClick={() => void copy(bioHref, 'Link da bio copiado.')}>
                     Copiar link da bio
+                  </Button>
+                  <Button variant="secondary" onClick={() => setShortOpen(true)}>
+                    {settings.shortLink ? 'Trocar link curto' : 'Usar link do bit.ly'}
                   </Button>
                 </div>
                 <p className="small muted msg-lead msg-gap">
-                  Para botões em que o endereço não aparece (site, link nos stories), use o link com a mensagem já escrita. A cliente
-                  já manda o nome e o procedimento:
+                  Mensagem que a cliente já encontra escrita, pedindo o nome e o procedimento:
                 </p>
                 <div className="msg-preview msg-preview-sm">{settings.contactLink}</div>
                 <div className="msg-actions">
@@ -260,6 +266,18 @@ export default function MessagesScreen() {
           save({ [editing]: value });
           toast('Mensagem salva.');
           setEditing(null);
+        }}
+      />
+      <ShortLinkSheet
+        open={shortOpen}
+        value={settings.shortLink ?? ''}
+        fullLink={link}
+        onCopyFull={() => void copy(link, 'Link com mensagem copiado. Cole no bit.ly.')}
+        onClose={() => setShortOpen(false)}
+        onSave={(value) => {
+          save({ shortLink: value });
+          toast(value ? 'Link curto salvo.' : 'Link curto removido.');
+          setShortOpen(false);
         }}
       />
       <NumberSheet
@@ -657,6 +675,95 @@ function NumberSheet({
             autoComplete="off"
           />
         </Field>
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+/** Link encurtado no bit.ly para o link com a mensagem: o app só guarda e mostra o endereço criado lá. */
+function ShortLinkSheet({
+  open,
+  value,
+  fullLink,
+  onCopyFull,
+  onClose,
+  onSave,
+}: {
+  open: boolean;
+  value: string;
+  fullLink: string;
+  onCopyFull: () => void;
+  onClose: () => void;
+  onSave: (value: string) => void;
+}) {
+  const [text, setText] = useState(value);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (open) {
+      setText(value);
+      setError('');
+    }
+  }, [open, value]);
+
+  function save() {
+    const clean = text.trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
+    if (clean && !/^[\w.-]+\.[a-z]{2,}\/\S+$/i.test(clean)) {
+      setError('Cole o link criado no bit.ly, como bit.ly/drlucas-whatsapp.');
+      return;
+    }
+    onSave(clean ? `https://${clean}` : '');
+  }
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Link curto do bit.ly"
+      subtitle="Para a bio do Instagram, com a mensagem já escrita"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Voltar
+          </Button>
+          <Button onClick={save}>Salvar link</Button>
+        </>
+      }
+    >
+      <div className="form">
+        <ol className="msg-steps">
+          <li>
+            Copie o link com a mensagem.{' '}
+            <button type="button" className="link" onClick={onCopyFull}>
+              Copiar link com mensagem
+            </button>
+          </li>
+          <li>Em bitly.com, entre na conta e crie um link novo, colando o link com mensagem como destino.</li>
+          <li>Personalize o final do link como drlucas-whatsapp, ou outro nome que esteja livre, e crie o link.</li>
+          <li>Copie o link criado e cole aqui embaixo.</li>
+        </ol>
+        <div className="msg-link">{fullLink}</div>
+        <Field label="Link do bit.ly" hint="Se você mudar o número ou a mensagem, crie um link novo no bit.ly e troque aqui.">
+          <input
+            className="input"
+            type="url"
+            inputMode="url"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="bit.ly/drlucas-whatsapp"
+            autoComplete="off"
+            autoCapitalize="off"
+          />
+        </Field>
+        {value && (
+          <button type="button" className="link msg-restore" onClick={() => onSave('')}>
+            Voltar a usar wa.me sem mensagem
+          </button>
+        )}
         {error && (
           <p className="form-error" role="alert">
             {error}

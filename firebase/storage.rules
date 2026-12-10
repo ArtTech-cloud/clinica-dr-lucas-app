@@ -4,9 +4,9 @@ rules_version = '2';
 // Só a conta do Dr. Lucas vê e envia fotos. Fotos não podem ser apagadas.
 service firebase.storage {
   match /b/{bucket}/o {
-    // Troque UID_DO_DR_LUCAS pelo mesmo UID usado em firestore.rules.
+    // UID da conta do Dr. Lucas, o mesmo de firestore.rules.
     function isClinic() {
-      return request.auth != null && request.auth.uid in ['UID_DO_DR_LUCAS'];
+      return request.auth != null && request.auth.uid in ['MrKMRcQjLoQD3hH3MZ5YTtX1XQ62'];
     }
 
     match /clinica/principal/fotos/{fileName} {

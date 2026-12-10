@@ -5,10 +5,10 @@ rules_version = '2';
 // registros incorretos são marcados como inativos pelo próprio app.
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Troque UID_DO_DR_LUCAS pelo UID que aparece em Authentication > Users.
+    // UID da conta do Dr. Lucas (Authentication > Users).
     // Para dar acesso a outra pessoa no futuro (por exemplo, uma secretária), acrescente o UID dela na lista.
     function isClinic() {
-      return request.auth != null && request.auth.uid in ['UID_DO_DR_LUCAS'];
+      return request.auth != null && request.auth.uid in ['MrKMRcQjLoQD3hH3MZ5YTtX1XQ62'];
     }
 
     function knownCollection(name) {

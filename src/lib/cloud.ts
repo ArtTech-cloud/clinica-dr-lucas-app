@@ -1,6 +1,7 @@
 import type { StoreData } from './types';
 import { FIREBASE_CONFIG } from './firebase-config';
 import { createFirebaseAdapter } from './cloud-firebase';
+import { IS_DEMO } from './mode';
 
 /**
  * Ponto único de ligação com a nuvem. As telas não sabem qual adaptador está em uso.
@@ -72,4 +73,5 @@ const localAdapter: CloudAdapter = {
   },
 };
 
-export const cloud: CloudAdapter = FIREBASE_CONFIG ? createFirebaseAdapter(FIREBASE_CONFIG) : localAdapter;
+/** A nuvem só entra no build de produção. A demonstração publicada nunca grava no Firebase da clínica. */
+export const cloud: CloudAdapter = FIREBASE_CONFIG && !IS_DEMO ? createFirebaseAdapter(FIREBASE_CONFIG) : localAdapter;

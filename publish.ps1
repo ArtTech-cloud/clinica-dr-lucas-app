@@ -19,7 +19,7 @@ Remove-Item Env:VITE_APP_MODE -ErrorAction SilentlyContinue
 if ($Producao) {
   # Sem a configuracao do Firebase, o app de producao guardaria os dados so no aparelho.
   $config = Get-Content (Join-Path $app 'src\lib\firebase-config.ts') -Raw
-  if ($config -match 'PROJECT_CONFIG: FirebaseOptions \| null = null') {
+  if ($config -match 'PROJECT_CONFIG: FirebaseOptions \| null = null;') {
     throw 'Preencha a configuracao do Firebase em src\lib\firebase-config.ts antes de publicar em producao.'
   }
   $env:VITE_APP_MODE = 'producao'
